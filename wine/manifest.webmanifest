@@ -1,0 +1,12 @@
+{
+  "name": "金曜のソムリエ",
+  "short_name": "金曜のソムリエ",
+  "description": "毎週金曜の朝、週末に飲む1本を提案するワインアプリ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "lang": "ja",
+  "background_color": "#f6f0e8",
+  "theme_color": "#5b1a2e",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
