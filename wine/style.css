@@ -14,23 +14,19 @@
   --white: #d9c56a;
   --sparkling: #e3cf8f;
   --rose: #e58fa0;
+  --on-wine: #fff;
   --serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", serif;
   --sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #171013;
-    --card: #231a1d;
-    --ink: #f3e9e6;
-    --sub: #ab9a9c;
-    --line: #3a2d31;
-    --wine: #d3728a;
-    --wine-deep: #3d1422;
-    --wine-soft: #33202a;
-    --gold: #d6b25e;
-    --ok: #6cc497;
-    --warn: #e0a05a;
-  }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #171013; --card: #231a1d; --ink: #f3e9e6; --sub: #ab9a9c; --line: #3a2d31;
+  --wine: #d3728a; --wine-deep: #3d1422; --wine-soft: #33202a; --gold: #d6b25e; --ok: #6cc497; --warn: #e0a05a;
+  --on-wine: #1a0d11; color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #171013; --card: #231a1d; --ink: #f3e9e6; --sub: #ab9a9c; --line: #3a2d31;
+  --wine: #d3728a; --wine-deep: #3d1422; --wine-soft: #33202a; --gold: #d6b25e; --ok: #6cc497; --warn: #e0a05a;
+  --on-wine: #1a0d11; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -45,7 +41,7 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; line-height: 1.35; }
 
 .top {
   background: linear-gradient(160deg, var(--wine-deep), #2c0d18);
-  color: #fbeeee; padding: calc(14px + env(safe-area-inset-top)) 18px 14px;
+  color: #fbeeee; padding: calc(14px + env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px)) 14px max(18px, env(safe-area-inset-left, 0px));
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
 }
 .brand { display: flex; align-items: center; gap: 8px; }
@@ -53,7 +49,7 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; line-height: 1.35; }
 .logo { font-size: 22px; }
 .today { font-size: 12px; opacity: .85; text-align: right; }
 
-main { max-width: 640px; margin: 0 auto; padding: 16px; outline: none; }
+main { max-width: 640px; margin: 0 auto; padding-block: 16px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); outline: none; }
 
 .card {
   background: var(--card); border: 1px solid var(--line); border-radius: 16px;
@@ -70,8 +66,7 @@ main { max-width: 640px; margin: 0 auto; padding: 16px; outline: none; }
   border: 1px solid var(--line); background: transparent; border-radius: 999px;
   padding: 6px 13px; font-size: 13px; min-height: 36px;
 }
-.chip.on { background: var(--wine); border-color: var(--wine); color: #fff; }
-@media (prefers-color-scheme: dark) { .chip.on { color: #1a0d11; } }
+.chip.on { background: var(--wine); border-color: var(--wine); color: var(--on-wine); }
 .field { margin-top: 14px; }
 .field > label, .field > .lbl { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 
@@ -121,10 +116,9 @@ main { max-width: 640px; margin: 0 auto; padding: 16px; outline: none; }
 
 .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .btn {
-  border: 1px solid var(--wine); background: var(--wine); color: #fff; border-radius: 12px;
+  border: 1px solid var(--wine); background: var(--wine); color: var(--on-wine); border-radius: 12px;
   padding: 10px 16px; font-weight: 600; font-size: 14px; min-height: 44px; flex: 1 1 auto;
 }
-@media (prefers-color-scheme: dark) { .btn { color: #1a0d11; } }
 .btn.ghost { background: transparent; color: var(--wine); }
 .btn.plain { border-color: var(--line); background: transparent; color: var(--ink); font-weight: 500; }
 .btn.sm { min-height: 36px; padding: 6px 12px; font-size: 13px; flex: 0 0 auto; }
@@ -170,8 +164,7 @@ input[type=range] { width: 100%; accent-color: var(--wine); }
 .slider b { color: var(--ink); font-size: 13px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .seg button { border: 0; background: transparent; padding: 6px 12px; font-size: 13px; min-height: 36px; }
-.seg button.on { background: var(--wine); color: #fff; }
-@media (prefers-color-scheme: dark) { .seg button.on { color: #1a0d11; } }
+.seg button.on { background: var(--wine); color: var(--on-wine); }
 .typerow { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; }
 .note { font-size: 12px; color: var(--sub); background: var(--bg); border-radius: 10px; padding: 10px 12px; margin-top: 12px; }
 
@@ -201,3 +194,8 @@ dialog h2 { font-size: 17px; margin-bottom: 4px; }
 }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* claude.ai のアーティファクトとして表示するとき: 上下の余白は外枠が持つので、ヘッダーの色だけ端まで伸ばす */
+.embed .top { margin-top: calc(-1 * env(safe-area-inset-top, 0px)); }
+.embed body { padding-bottom: 76px; }
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }

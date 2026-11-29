@@ -47,11 +47,47 @@ function load() {
   const d = defaults();
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (raw) return { ...d, ...raw, settings: { ...d.settings, ...raw.settings, types: { ...d.settings.types, ...(raw.settings || {}).types }, taste: { ...d.settings.taste, ...(raw.settings || {}).taste } } };
+    if (raw && raw.settings) return { ...d, ...raw, settings: { ...d.settings, ...raw.settings, types: { ...d.settings.types, ...(raw.settings || {}).types }, taste: { ...d.settings.taste, ...(raw.settings || {}).taste } } };
   } catch (e) { /* 壊れていたら初期値で始める */ }
   return d;
 }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+// claude.ai のアーティファクトとして開かれているか(使える機能が変わる)
+const EMBED = typeof (window.claude && window.claude.use) === 'function';
+const cap = name => (EMBED ? window.claude.use(name).catch(() => null) : Promise.resolve(null));
+// persist: 端末内だけに保存(アプリが自動でつける記録用)。save: 利用者の操作を保存し、アカウントにも送る
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const save = () => { S.updatedAt = Date.now(); persist(); cloudPush(); };
+
+// アカウントへの保存(アーティファクト版のみ)。スマホとPCで同じ設定・記録を使える
+let cloudDoc = null, cloudTimer = null, cloudBusy = false, cloudDirty = false;
+function cloudPush() {
+  if (!cloudDoc) return;
+  cloudDirty = true;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(async () => {
+    if (cloudBusy) return cloudPush();
+    cloudBusy = true; cloudDirty = false;
+    try { await cloudDoc.set({ json: JSON.stringify({ ...S, weather: {} }), updatedAt: S.updatedAt }); } catch (e) { /* 端末内の保存は済んでいる */ }
+    cloudBusy = false;
+    if (cloudDirty) cloudPush();
+  }, 1500);
+}
+async function cloudInit() {
+  const [db, user] = await Promise.all([cap('db'), cap('user')]);
+  if (!db || !user) return;
+  try {
+    const id = await user.id();
+    if (!id) return;
+    const doc = db.collection('data/users/' + id).doc('state');
+    const snap = await doc.get();
+    const remote = snap.exists ? snap.data() : null;
+    cloudDoc = doc;
+    if (remote && typeof remote.json === 'string' && (remote.updatedAt || 0) > (S.updatedAt || 0)) {
+      const j = JSON.parse(remote.json);
+      if (j && j.settings) { try { localStorage.setItem(KEY, remote.json); } catch (e) {} S = load(); S.updatedAt = remote.updatedAt; render(); }
+    } else if (S.updatedAt) cloudPush();
+  } catch (e) { /* 使えないときは端末内の保存だけで動く */ }
+}
 
 // ───────── 日付 ─────────
 // ?now=2026-11-27T07:30 で日時を指定して動作確認できる
@@ -111,7 +147,7 @@ function weatherFor(ws) {
 async function fetchWeather(ws) {
   const [lat, lon] = coords();
   const ck = `${ws.key}@${lat},${lon}`;
-  if (S.weather[ck]) return false;
+  if (EMBED || S.weather[ck]) return false;
   const days = Math.round((atHour(ws.sat, 0) - atHour(ws.t, 0)) / 864e5);
   if (days < 0 || days > 14) return false;
   const sat = ymd(ws.sat);
@@ -123,7 +159,7 @@ async function fetchWeather(ws) {
     const tmax = j.daily.temperature_2m_max[0];
     if (typeof tmax !== 'number') return false;
     S.weather = { [ck]: { tmax: Math.round(tmax), tmin: Math.round(j.daily.temperature_2m_min[0]), code: j.daily.weather_code[0] } };
-    save();
+    persist();
     return true;
   } catch (e) { return false; }
 }
@@ -261,7 +297,7 @@ function pickFor(ws) {
   const a1 = rest.find(x => x.w.type !== top.w.type) || rest[0];
   const a2 = rest.find(x => x !== a1 && x.w.price < top.w.price) || rest.find(x => x !== a1);
   const alts = [a1 && { ...a1, tag: a1.w.type !== top.w.type ? '気分を変えるなら' : '次点' }, a2 && { ...a2, tag: a2.w.price < top.w.price ? 'もう少し手頃に' : '次点' }].filter(Boolean);
-  if (ws.revealed && ws.wk.id !== top.w.id) { ws.wk.id = top.w.id; save(); }
+  if (ws.revealed && ws.wk.id !== top.w.id) { ws.wk.id = top.w.id; persist(); }
   return { ...r, top, alts };
 }
 const matchPct = s => Math.max(50, Math.min(98, Math.round(58 + (s - 50) * 0.55)));
@@ -320,7 +356,7 @@ function render() {
 }
 
 function planCard(ws) {
-  if (S.plan.week !== ws.key) { S.plan = { week: ws.key, food: [], occasion: S.plan.occasion || 'relax' }; save(); }
+  if (S.plan.week !== ws.key) { S.plan = { week: ws.key, food: [], occasion: S.plan.occasion || 'relax' }; persist(); }
   const p = S.plan;
   return `<section class="card">
     <h2>今週末の予定</h2>
@@ -349,7 +385,7 @@ function viewHome() {
 
   const r = pickFor(ws);
   const wx = r.wx, sky = skyOf(wx.code);
-  const wxLine = `<p class="muted small" style="margin:0 2px 10px">${sky ? `${sky[0]} 土曜の${wx.place}: ${sky[1]}・最高${wx.tmax}℃` : `🗓️ ${wx.place}: 予報が取れないため、季節の目安(最高${wx.tmax}℃前後)で選んでいます`}</p>`;
+  const wxLine = `<p class="muted small" style="margin:0 2px 10px">${sky ? `${sky[0]} 土曜の${wx.place}: ${sky[1]}・最高${wx.tmax}℃` : `🗓️ ${wx.place}: ${EMBED ? 'この画面では天気予報を取得できないため' : '予報が取れないため'}、季節の目安(最高${wx.tmax}℃前後)で選んでいます`}</p>`;
 
   if (!r.top) {
     const msg = r.reason === 'budget'
@@ -390,7 +426,7 @@ function viewHome() {
       </div>
       <div class="btns">
         <button class="iconbtn ${S.fav.includes(w.id) ? 'on' : ''}" data-act="fav" data-v="${w.id}" aria-label="お気に入り" aria-pressed="${S.fav.includes(w.id)}">♥</button>
-        <button class="btn plain sm" data-act="share" data-v="${w.id}">共有する</button>
+        <button class="btn plain sm" data-act="share" data-v="${w.id}">${EMBED ? '文面をコピー' : '共有する'}</button>
         ${bought ? '' : `<button class="btn plain sm" data-act="skip" data-v="${w.id}">別の1本にする</button>`}
       </div>
     </div>
@@ -528,20 +564,34 @@ function viewSettings() {
 
   <section class="card"><h2>地域(週末の天気に使います)</h2>
     <select data-set="city" aria-label="地域">${Object.entries(CITIES).map(([k, c]) => `<option value="${k}" ${st.city === k ? 'selected' : ''}>${c[0]}</option>`).join('')}<option value="here" ${st.city === 'here' ? 'selected' : ''}>現在地</option></select>
-    <div class="btns"><button class="btn plain sm" data-act="geo">現在地を使う</button></div>
-    <p class="muted small" style="margin:8px 0 0">天気は Open-Meteo の予報を使います。送るのは緯度・経度だけです。</p></section>
+    ${EMBED ? '<p class="muted small" style="margin:8px 0 0">この画面(claude.ai 上)では外部の天気予報を取得できないため、季節の目安の気温で選びます。</p>'
+      : '<div class="btns"><button class="btn plain sm" data-act="geo">現在地を使う</button></div><p class="muted small" style="margin:8px 0 0">天気は Open-Meteo の予報を使います。送るのは緯度・経度だけです。</p>'}</section>
 
   <section class="card"><h2>金曜朝のお知らせ</h2>
     <div class="field" style="margin-top:0"><label for="hour">おすすめを公開する時刻(金曜)</label>
       <select id="hour" data-set="hour">${[5, 6, 7, 8, 9, 10].map(h => `<option value="${h}" ${st.hour === h ? 'selected' : ''}>${h}:00</option>`).join('')}</select></div>
     <div class="btns"><button class="btn" data-act="ics">カレンダーに毎週金曜の予定を追加</button>
-      <button class="btn ghost" data-act="notify">${perm === 'granted' ? '通知はオンです(テスト送信)' : 'ブラウザ通知を許可する'}</button></div>
-    <p class="note">このアプリはサーバーを持たないため、アプリを閉じている間のプッシュ通知は送れません。確実に気づくには「カレンダーに追加」がおすすめです(金曜${st.hour}:00にリマインドが出ます)。ブラウザ通知は、金曜にアプリを開いたときに表示します。</p></section>
+      ${EMBED ? '' : `<button class="btn ghost" data-act="notify">${perm === 'granted' ? '通知はオンです(テスト送信)' : 'ブラウザ通知を許可する'}</button>`}</div>
+    <p class="note">${EMBED ? `このアプリからプッシュ通知は送れません。「カレンダーに追加」で保存したファイルを開くと、毎週金曜${st.hour}:00にリマインドが出ます。`
+      : `このアプリはサーバーを持たないため、アプリを閉じている間のプッシュ通知は送れません。確実に気づくには「カレンダーに追加」がおすすめです(金曜${st.hour}:00にリマインドが出ます)。ブラウザ通知は、金曜にアプリを開いたときに表示します。`}</p></section>
 
   <section class="card"><h2>データ</h2>
-    <p class="muted small" style="margin-top:0">設定と記録はこの端末のブラウザにだけ保存されます。</p>
+    <p class="muted small" style="margin-top:0">${EMBED ? '設定と記録はあなたの Claude アカウントに保存され、スマホとPCで共通です(保存できないときはこの端末のブラウザに残ります)。' : '設定と記録はこの端末のブラウザにだけ保存されます。'}</p>
     <div class="btns"><button class="btn plain" data-act="export">書き出す</button><button class="btn plain" data-act="import">読み込む</button><button class="btn plain" data-act="reset">すべて消去</button></div>
     <input type="file" id="importFile" accept="application/json" hidden></section>`;
+}
+
+// ───────── 確認ダイアログ ─────────
+function ask(msg, okLabel) {
+  return new Promise(res => {
+    const dlg = $('#dlg');
+    dlg.innerHTML = `<p style="margin:0 0 4px">${esc(msg)}</p><div class="btns"><button type="button" class="btn plain" data-no>やめる</button><button type="button" class="btn" data-yes>${esc(okLabel)}</button></div>`;
+    let done = false;
+    const fin = v => { if (done) return; done = true; dlg.onclick = null; dlg.onclose = null; if (dlg.open) dlg.close(); res(v); };
+    dlg.onclick = e => { const b = e.target.closest('button'); if (b) fin('yes' in b.dataset); };
+    dlg.onclose = () => fin(false);
+    dlg.showModal();
+  });
 }
 
 // ───────── 記録ダイアログ ─────────
@@ -554,6 +604,7 @@ function openNote(id, week) {
     <div class="btns"><button type="button" class="btn plain" data-close>やめる</button><button type="button" class="btn" data-save>記録する</button></div></form>`;
   const paint = () => dlg.querySelectorAll('[data-star]').forEach(b => { const on = +b.dataset.star <= rating; b.classList.toggle('on', on); b.setAttribute('aria-checked', +b.dataset.star === rating); });
   paint();
+  dlg.onclose = null;
   dlg.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.star) { rating = +b.dataset.star; paint(); }
@@ -581,26 +632,32 @@ async function fridayNotify() {
   const ws = weekState();
   if (ws.t.getDay() !== 5 || ws.t < ws.reveal || ws.wk.notified) return;
   const r = pickFor(ws); if (!r.top) return;
-  if (await notifyNow('今週の1本が決まりました 🍷', `${r.top.w.name}(${yen(r.top.w.price)}前後)`)) { ws.wk.notified = true; save(); }
+  if (await notifyNow('今週の1本が決まりました 🍷', `${r.top.w.name}(${yen(r.top.w.price)}前後)`)) { ws.wk.notified = true; persist(); }
 }
-function downloadICS() {
+async function downloadICS() {
   const h = S.settings.hour, t = now();
   let fri = targetFriday(t); if (atHour(fri, h) <= t) fri = addDays(fri, 7);
   const dt = `${fri.getFullYear()}${pad(fri.getMonth() + 1)}${pad(fri.getDate())}T${pad(h)}0000`;
-  const url = location.href.split('?')[0].split('#')[0];
+  const url = EMBED ? '' : location.href.split('?')[0].split('#')[0];
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Friday Sommelier//JA', 'BEGIN:VEVENT',
     `UID:friday-sommelier-${Date.now()}@local`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`,
     `DTSTART:${dt}`, 'DURATION:PT15M', 'RRULE:FREQ=WEEKLY;BYDAY=FR',
-    'SUMMARY:🍷 今週の1本をチェック', `DESCRIPTION:金曜のソムリエが週末の1本を選びました。\\n${url}`, `URL:${url}`,
+    'SUMMARY:🍷 今週の1本をチェック', `DESCRIPTION:金曜のソムリエを開いて、週末の1本を確認しましょう。${url ? '\\n' + url : ''}`, ...(url ? [`URL:${url}`] : []),
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:今週の1本をチェック', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-  download('friday-sommelier.ics', ics, 'text/calendar');
-  toast('ファイルを開くとカレンダーに追加できます');
+  if (await download('friday-sommelier.ics', ics, 'text/calendar')) toast('ファイルを開くとカレンダーに追加できます');
 }
-function download(name, text, type) {
+async function download(name, text, type) {
+  if (EMBED) {
+    const dl = await cap('downloads');
+    if (!dl) { toast('この画面ではファイルを保存できません'); return false; }
+    try { await dl.save({ filename: name, data: new Blob([text], { type }) }); return true; }
+    catch (e) { if (!e || e.code !== 'declined') toast('ファイルを保存できませんでした'); return false; }
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  return true;
 }
 
 // ───────── 操作 ─────────
@@ -620,7 +677,7 @@ const actions = {
   unbuy: () => { weekState().wk.status = 'pending'; },
   note: (v, b) => { openNote(v, b.dataset.week); return false; },
   noreview: v => { S.weeks[v].status = 'done'; },
-  delnote: v => { if (confirm('この記録を削除しますか?')) S.notes.splice(+v, 1); },
+  delnote: async v => { if (await ask('この記録を削除しますか?', '削除する')) S.notes.splice(+v, 1); else return false; },
   bfilter: v => { bookFilter = v; }, bbudget: () => { bookBudget = !bookBudget; },
   preset: v => { const [a, b] = v.split(',').map(Number); S.settings.min = a; S.settings.max = b; },
   channel: v => {
@@ -637,7 +694,8 @@ const actions = {
   },
   share: async v => {
     const w = byId[v], text = `今週末のワインは「${w.name}」(${w.producer}/${w.country}・${TYPES[w.type]}/${yen(w.price)}前後)にします🍷`;
-    try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('コピーしました'); } } catch (e) {}
+    try { if (!EMBED && navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('コピーしました'); } }
+    catch (e) { if (!e || e.name !== 'AbortError') toast('コピーできませんでした'); }
     return false;
   },
   geo: () => {
@@ -657,7 +715,7 @@ const actions = {
   },
   export: () => { download('friday-sommelier-data.json', JSON.stringify(S, null, 2), 'application/json'); return false; },
   import: () => { $('#importFile').click(); return false; },
-  reset: () => { if (confirm('設定と記録をすべて消去します。元に戻せません。よろしいですか?')) { S = defaults(); toast('消去しました'); } },
+  reset: async () => { if (await ask('設定と記録をすべて消去します。元に戻せません。', 'すべて消去する')) { S = defaults(); toast('消去しました'); } else return false; },
 };
 
 document.addEventListener('click', async e => {
@@ -675,7 +733,7 @@ document.addEventListener('change', e => {
     el.files[0].text().then(t => {
       const j = JSON.parse(t);
       if (!j || typeof j !== 'object' || !j.settings) throw new Error('bad');
-      localStorage.setItem(KEY, JSON.stringify(j)); S = load(); render(); toast('読み込みました');
+      localStorage.setItem(KEY, JSON.stringify(j)); S = load(); save(); render(); toast('読み込みました');
     }).catch(() => toast('読み込めませんでした。書き出したファイルを選んでください'));
     return;
   }
@@ -698,9 +756,11 @@ document.addEventListener('change', e => {
 async function refreshWeather() { if (await fetchWeather(weekState())) render(); }
 
 // ───────── 起動 ─────────
+if (EMBED) document.documentElement.classList.add('embed');
 render();
+cloudInit();
 refreshWeather().then(fridayNotify);
 setInterval(() => { if (tab === 'home' && !$('#dlg').open && !weekState().revealed) render(); }, 60000); // カウントダウンの更新
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); refreshWeather().then(fridayNotify); } });
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!EMBED && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
