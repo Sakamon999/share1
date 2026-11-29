@@ -70,6 +70,19 @@ main { max-width: 640px; margin: 0 auto; padding-block: 16px; padding-left: max(
 .field { margin-top: 14px; }
 .field > label, .field > .lbl { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 
+/* トップの写真 */
+.scene {
+  position: relative; border-radius: 16px; overflow: hidden; margin-bottom: 12px;
+  aspect-ratio: 16 / 10; max-height: 340px; width: 100%;
+  background: linear-gradient(135deg, #5b1a2e 0%, #8a3348 45%, #c9995a 100%) center / cover no-repeat;
+  display: flex; align-items: flex-end;
+}
+.scene:not(.has-photo) { aspect-ratio: 16 / 6; }
+.scene::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20,8,12,0) 35%, rgba(20,8,12,.72) 100%); }
+.scene-text { position: relative; z-index: 1; padding: 16px 18px; color: #fff6ee; text-shadow: 0 1px 8px rgba(0,0,0,.45); }
+.scene-text h2 { font-size: 20px; word-break: keep-all; overflow-wrap: anywhere; }
+.scene-eyebrow { font-size: 11px; letter-spacing: .22em; opacity: .9; }
+
 /* hero */
 .hero { padding: 0; overflow: hidden; }
 .hero-head {

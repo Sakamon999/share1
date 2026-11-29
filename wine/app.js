@@ -345,6 +345,30 @@ function serveTips(w) {
 }
 const glassOf = w => w.type === 'sparkling' ? 'フルート型か白ワイン用' : w.type === 'red' ? (w.body >= 4 ? '大ぶりのボルドー型' : '丸みのあるブルゴーニュ型') : '小ぶりの白ワイン用';
 
+// ───────── ヒーロー写真 ─────────
+// 写真は端末のブラウザにだけ保存する(大きいのでアカウント同期の対象外)
+const HERO_KEY = 'friday-sommelier.hero';
+const DEFAULT_HERO = ''; // 同梱の写真を使うときはここにパス(例: 'hero.jpg')
+let heroImg = DEFAULT_HERO;
+try { heroImg = localStorage.getItem(HERO_KEY) || DEFAULT_HERO; } catch (e) {}
+function sceneCard(ws) {
+  const line = ws.revealed ? '光の入るテーブルに、<wbr>今週の1本を。' : '次の週末も、<wbr>とっておきの1本を。';
+  return `<section class="scene ${heroImg ? 'has-photo' : ''}" ${heroImg ? `style="background-image:url('${heroImg}')"` : ''}>
+    <div class="scene-text"><div class="scene-eyebrow">WEEKEND WINE</div><h2>${line}</h2></div></section>`;
+}
+async function setHeroFromFile(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1400 / bmp.width), c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', 0.8);
+    localStorage.setItem(HERO_KEY, url);
+    heroImg = url; toast('写真を設定しました');
+  } catch (e) { toast('この写真は設定できませんでした。別の写真を試してください'); }
+  render();
+}
+
 // ───────── 画面: 今週の1本 ─────────
 let tab = 'home';
 function render() {
@@ -374,7 +398,7 @@ function viewHome() {
 
   if (!ws.revealed) {
     const ms = ws.reveal - ws.t, dH = Math.floor(ms / 36e5), days = Math.floor(dH / 24), hrs = dH % 24, mins = Math.floor(ms % 36e5 / 6e4);
-    return `<section class="card locked">
+    return `${sceneCard(ws)}<section class="card locked">
         <div class="big" aria-hidden="true">🍷</div>
         <div class="eyebrow">次のおすすめ</div>
         <div class="count">${days ? `${days}日 ` : ''}${hrs}時間 ${mins}分後</div>
@@ -391,7 +415,7 @@ function viewHome() {
     const msg = r.reason === 'budget'
       ? `予算 ${yen(st.min)}〜${yen(st.max)} に入るワインがありません。`
       : `予算内のワインは${r.inBudget}本ありますが、今から土曜までに確実に手に入るルートがありません。`;
-    return `${wxLine}<section class="card"><h2>条件に合う1本が見つかりません</h2><p>${msg}</p>
+    return `${sceneCard(ws)}${wxLine}<section class="card"><h2>条件に合う1本が見つかりません</h2><p>${msg}</p>
       <p class="muted">価格帯を広げるか、買い方(入手ルート)を増やしてみてください。${ws.wk.skipped.length ? '「売り切れ」「別の1本」で外した候補を戻すこともできます。' : ''}</p>
       <div class="btns"><button class="btn" data-act="go" data-v="settings">設定を開く</button>${ws.wk.skipped.length ? '<button class="btn ghost" data-act="unskip">外した候補を戻す</button>' : ''}</div></section>${planCard(ws)}`;
   }
@@ -399,7 +423,7 @@ function viewHome() {
   const { w, why } = r.top, bought = ws.wk.status === 'bought';
   const pct = matchPct(r.top.s);
   const pair = w.foods.map(f => FOODS[f]).slice(0, 3).join('、');
-  return `${wxLine}
+  return `${sceneCard(ws)}${wxLine}
   <section class="card hero">
     <div class="hero-head">
       ${bottle(w.type)}
@@ -575,6 +599,12 @@ function viewSettings() {
     <p class="note">${EMBED ? `このアプリからプッシュ通知は送れません。「カレンダーに追加」で保存したファイルを開くと、毎週金曜${st.hour}:00にリマインドが出ます。`
       : `このアプリはサーバーを持たないため、アプリを閉じている間のプッシュ通知は送れません。確実に気づくには「カレンダーに追加」がおすすめです(金曜${st.hour}:00にリマインドが出ます)。ブラウザ通知は、金曜にアプリを開いたときに表示します。`}</p></section>
 
+  <section class="card"><h2>トップの写真</h2>
+    <p class="muted small" style="margin-top:0">「今週の1本」のいちばん上に表示する写真です。レストランのテーブルやお気に入りの1枚をどうぞ。写真はこの端末にだけ保存されます。</p>
+    <div class="btns"><button class="btn" data-act="heropick">${heroImg && heroImg !== DEFAULT_HERO ? '写真を変える' : '写真を選ぶ'}</button>
+      ${heroImg && heroImg !== DEFAULT_HERO ? '<button class="btn plain" data-act="heroclear">写真を外す</button>' : ''}</div>
+    <input type="file" id="heroFile" accept="image/*" hidden></section>
+
   <section class="card"><h2>データ</h2>
     <p class="muted small" style="margin-top:0">${EMBED ? '設定と記録はあなたの Claude アカウントに保存され、スマホとPCで共通です(保存できないときはこの端末のブラウザに残ります)。' : '設定と記録はこの端末のブラウザにだけ保存されます。'}</p>
     <div class="btns"><button class="btn plain" data-act="export">書き出す</button><button class="btn plain" data-act="import">読み込む</button><button class="btn plain" data-act="reset">すべて消去</button></div>
@@ -713,6 +743,8 @@ const actions = {
     if (p === 'granted') { await notifyNow('金曜のソムリエ 🍷', '通知の準備ができました'); toast('通知をオンにしました'); }
     else toast('通知が許可されませんでした。ブラウザの設定を確認してください');
   },
+  heropick: () => { $('#heroFile').click(); return false; },
+  heroclear: () => { try { localStorage.removeItem(HERO_KEY); } catch (e) {} heroImg = DEFAULT_HERO; render(); return false; },
   export: () => { download('friday-sommelier-data.json', JSON.stringify(S, null, 2), 'application/json'); return false; },
   import: () => { $('#importFile').click(); return false; },
   reset: async () => { if (await ask('設定と記録をすべて消去します。元に戻せません。', 'すべて消去する')) { S = defaults(); toast('消去しました'); } else return false; },
@@ -729,6 +761,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => {
   const el = e.target;
+  if (el.id === 'heroFile') { if (el.files[0]) setHeroFromFile(el.files[0]); return; }
   if (el.id === 'importFile' && el.files[0]) {
     el.files[0].text().then(t => {
       const j = JSON.parse(t);
