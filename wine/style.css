@@ -70,18 +70,35 @@ main { max-width: 640px; margin: 0 auto; padding-block: 16px; padding-left: max(
 .field { margin-top: 14px; }
 .field > label, .field > .lbl { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 
-/* トップの写真 */
+/* トップの写真: 画面上部いっぱいの背景にして、アプリ名と見出しを重ねる */
 .scene {
-  position: relative; border-radius: 16px; overflow: hidden; margin-bottom: 12px;
-  aspect-ratio: 16 / 10; max-height: 340px; width: 100%;
+  position: relative; overflow: hidden; width: auto;
+  margin: -16px calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 14px calc(-1 * max(16px, env(safe-area-inset-left, 0px)));
+  height: min(460px, max(320px, 78vw));
   background: linear-gradient(135deg, #5b1a2e 0%, #8a3348 45%, #c9995a 100%) center / cover no-repeat;
   display: flex; align-items: flex-end;
 }
-.scene:not(.has-photo) { aspect-ratio: 16 / 6; }
-.scene::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20,8,12,0) 35%, rgba(20,8,12,.72) 100%); }
-.scene-text { position: relative; z-index: 1; padding: 16px 18px; color: #fff6ee; text-shadow: 0 1px 8px rgba(0,0,0,.45); }
-.scene-text h2 { font-size: 20px; word-break: keep-all; overflow-wrap: anywhere; }
-.scene-eyebrow { font-size: 11px; letter-spacing: .22em; opacity: .9; }
+.scene::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(20,8,12,.62) 0%, rgba(20,8,12,.12) 26%, rgba(20,8,12,0) 45%, rgba(20,8,12,.78) 100%);
+}
+.scene-text { position: relative; z-index: 1; padding: 22px 20px; color: #fff6ee; text-shadow: 0 2px 14px rgba(0,0,0,.6); }
+.scene-text h2 { font-size: 26px; letter-spacing: .04em; word-break: keep-all; overflow-wrap: anywhere; }
+.scene-eyebrow { font-size: 11px; letter-spacing: .26em; opacity: .9; margin-bottom: 4px; }
+/* 「今週の1本」ではヘッダーを透明にして写真の上に置く */
+.on-home .top {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 2; max-width: 640px; margin: 0 auto;
+  background: transparent; text-shadow: 0 1px 10px rgba(0,0,0,.6);
+}
+.embed .on-home .top, .embed.on-home .top { margin-top: 0; }
+@media (min-width: 641px) { .scene { border-radius: 0 0 18px 18px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .scene.intro { animation: scene-in 1.4s ease-out both; }
+  .scene.intro .scene-eyebrow { animation: rise .9s .35s ease-out both; }
+  .scene.intro h2 { animation: rise 1.1s .55s ease-out both; }
+}
+@keyframes scene-in { from { filter: brightness(.45) blur(3px); } to { filter: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
 
 /* hero */
 .hero { padding: 0; overflow: hidden; }

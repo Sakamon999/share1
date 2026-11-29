@@ -348,12 +348,13 @@ const glassOf = w => w.type === 'sparkling' ? 'フルート型か白ワイン用
 // ───────── ヒーロー写真 ─────────
 // 写真は端末のブラウザにだけ保存する(大きいのでアカウント同期の対象外)
 const HERO_KEY = 'friday-sommelier.hero';
-const DEFAULT_HERO = ''; // 同梱の写真を使うときはここにパス(例: 'hero.jpg')
+const DEFAULT_HERO = 'hero.jpg'; // 同梱の写真(アーティファクト版ではビルド時に埋め込む)
 let heroImg = DEFAULT_HERO;
 try { heroImg = localStorage.getItem(HERO_KEY) || DEFAULT_HERO; } catch (e) {}
 function sceneCard(ws) {
   const line = ws.revealed ? '光の入るテーブルに、<wbr>今週の1本を。' : '次の週末も、<wbr>とっておきの1本を。';
-  return `<section class="scene ${heroImg ? 'has-photo' : ''}" ${heroImg ? `style="background-image:url('${heroImg}')"` : ''}>
+  const intro = sceneCard.shown ? '' : 'intro'; sceneCard.shown = true; // 浮かび上がる演出は最初の1回だけ
+  return `<section class="scene ${intro} ${heroImg ? 'has-photo' : ''}" ${heroImg ? `style="background-image:url('${heroImg}')"` : ''}>
     <div class="scene-text"><div class="scene-eyebrow">WEEKEND WINE</div><h2>${line}</h2></div></section>`;
 }
 async function setHeroFromFile(file) {
@@ -376,6 +377,7 @@ function render() {
   const t = now();
   $('#today').textContent = `${t.getMonth() + 1}月${t.getDate()}日(${WD[t.getDay()]})`;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  document.body.classList.toggle('on-home', tab === 'home');
   view.innerHTML = ({ home: viewHome, notes: viewNotes, book: viewBook, settings: viewSettings })[tab]();
 }
 
