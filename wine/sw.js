@@ -1,5 +1,5 @@
 // オフラインでも開けるようにアプリ本体をキャッシュする(ネットワーク優先・失敗時はキャッシュ)
-const CACHE = 'friday-sommelier-v2';
+const CACHE = 'friday-sommelier-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'wines.js', 'app.js', 'icon.svg', 'hero.jpg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
