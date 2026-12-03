@@ -1,4 +1,4 @@
-/* 金曜のソムリエ — 毎週木曜の朝、週末に飲む1本を選ぶ(ネット注文でも土曜に届くよう木曜に公開) */
+/* 木曜のソムリエ — 毎週木曜の朝、週末に飲む1本を選ぶ(ネット注文でも土曜に届くよう木曜に公開) */
 (() => {
 'use strict';
 
@@ -24,7 +24,7 @@ const CITIES = {
 };
 const PRESETS = [[0, 1000], [1000, 2000], [2000, 3500], [3500, 6000], [6000, 12000]];
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
-const KEY = 'friday-sommelier.v1';
+const KEY = 'friday-sommelier.v1'; // 保存データの名前(旧アプリ名のまま。変えると記録が消える)
 const WINES = window.WINES;
 const byId = Object.fromEntries(WINES.map(w => [w.id, w]));
 
@@ -676,12 +676,12 @@ async function downloadICS() {
   let d = targetDay(t); if (atHour(d, h) <= t) d = addDays(d, 7);
   const dt = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(h)}0000`;
   const url = EMBED ? '' : location.href.split('?')[0].split('#')[0];
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Friday Sommelier//JA', 'BEGIN:VEVENT',
-    `UID:friday-sommelier-${Date.now()}@local`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`,
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Thursday Sommelier//JA', 'BEGIN:VEVENT',
+    `UID:thursday-sommelier-${Date.now()}@local`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`,
     `DTSTART:${dt}`, 'DURATION:PT15M', 'RRULE:FREQ=WEEKLY;BYDAY=TH',
-    'SUMMARY:🍷 今週の1本をチェック', `DESCRIPTION:金曜のソムリエを開いて、週末の1本を確認しましょう。${url ? '\\n' + url : ''}`, ...(url ? [`URL:${url}`] : []),
+    'SUMMARY:🍷 今週の1本をチェック', `DESCRIPTION:木曜のソムリエを開いて、週末の1本を確認しましょう。${url ? '\\n' + url : ''}`, ...(url ? [`URL:${url}`] : []),
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:今週の1本をチェック', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-  if (await download('friday-sommelier.ics', ics, 'text/calendar')) toast('ファイルを開くとカレンダーに追加できます');
+  if (await download('thursday-sommelier.ics', ics, 'text/calendar')) toast('ファイルを開くとカレンダーに追加できます');
 }
 async function download(name, text, type) {
   if (EMBED) {
@@ -747,12 +747,12 @@ const actions = {
   notify: async () => {
     if (!('Notification' in window)) { toast('このブラウザは通知に対応していません'); return false; }
     const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
-    if (p === 'granted') { await notifyNow('金曜のソムリエ 🍷', '通知の準備ができました'); toast('通知をオンにしました'); }
+    if (p === 'granted') { await notifyNow('木曜のソムリエ 🍷', '通知の準備ができました'); toast('通知をオンにしました'); }
     else toast('通知が許可されませんでした。ブラウザの設定を確認してください');
   },
   heropick: () => { $('#heroFile').click(); return false; },
   heroclear: () => { try { localStorage.removeItem(HERO_KEY); } catch (e) {} heroImg = DEFAULT_HERO; render(); return false; },
-  export: () => { download('friday-sommelier-data.json', JSON.stringify(S, null, 2), 'application/json'); return false; },
+  export: () => { download('thursday-sommelier-data.json', JSON.stringify(S, null, 2), 'application/json'); return false; },
   import: () => { $('#importFile').click(); return false; },
   reset: async () => { if (await ask('設定と記録をすべて消去します。元に戻せません。', 'すべて消去する')) { S = defaults(); toast('消去しました'); } else return false; },
 };
