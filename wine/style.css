@@ -229,3 +229,16 @@ dialog h2 { font-size: 17px; margin-bottom: 4px; }
 .embed .top { margin-top: calc(-1 * env(safe-area-inset-top, 0px)); }
 .embed body { padding-bottom: 76px; }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+
+/* いつものお店 */
+.mystores { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
+.mystores > .t { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+.storerow { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px dashed var(--line); }
+.storerow:first-of-type { border-top: 0; }
+.storerow .grow { flex: 1; min-width: 0; }
+.storerow .nm { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.storerow a { color: var(--wine); }
+.ng { color: var(--warn); font-weight: 700; }
+.addrow { display: flex; gap: 8px; }
+.addrow input { flex: 1; min-width: 0; }
+.linkbtn { border: 0; background: transparent; color: var(--wine); padding: 0; font-size: 13px; text-decoration: underline; min-height: 32px; }

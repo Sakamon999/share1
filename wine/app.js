@@ -41,6 +41,8 @@ const defaults = () => ({
   weeks: {},   // weekKey -> { skipped:[], status, id, peek, notified }
   notes: [],   // { id, date, rating, memo }
   fav: [], ng: [], weather: {},
+  stores: [], // いつものお店 { id, name }
+  stock: {},  // storeId -> wineId -> { ok, date } 店頭で「あった/なかった」の記録
 });
 let S = load();
 function load() {
@@ -124,7 +126,12 @@ function liveChannels(ws) {
   return S.settings.channels.filter(c => c !== 'online' || onlineOk);
 }
 const routesFor = (w, live) => w.ch.filter(c => live.includes(c));
+// いつものお店での記録
+const stockAt = (st, id) => ((S.stock || {})[st.id] || {})[id];
+const foundAt = id => S.stores.filter(st => (stockAt(st, id) || {}).ok === true);
+const missingAt = id => S.stores.filter(st => (stockAt(st, id) || {}).ok === false);
 function obtainable(w, live) {
+  if (foundAt(w.id).length) return true; // いつものお店で実際に見つかった銘柄は土曜に店頭で買える
   const r = routesFor(w, live);
   if (!r.length) return false;
   // 「確実重視」: 実店舗ルートを含み、かつ2ルート以上
@@ -269,6 +276,11 @@ function scoreWine(w, ws, wx, live) {
   const m = ws.day.getMonth() + 1, dd = ws.day.getDate();
   if (w.region === 'ボジョレー' && (m === 11 && dd >= 15 || m === 12 && dd <= 10)) { s += 6; why.push([5, 'ボジョレーの季節。新酒の話題と一緒に楽しめます']); }
   if (m === 12 && dd >= 18 && w.type === 'sparkling') { s += 5; why.push([4, '年末の食卓に泡を1本']); }
+
+  // いつものお店での記録
+  const found = foundAt(w.id), missing = missingAt(w.id);
+  if (found.length) { s += 12; why.push([10, `いつものお店(${found.map(x => x.name).join('、')})で見つかった銘柄です`]); }
+  else if (missing.length) s -= Math.min(12, missing.length * 6);
 
   // 手に入りやすさ
   const r = routesFor(w, live);
@@ -487,15 +499,29 @@ function getCard(ws, r) {
     const ch = CHANNELS[c];
     const a = c === 'online'
       ? `<a href="${L.amazon}" target="_blank" rel="noopener">Amazonで探す</a><a href="${L.rakuten}" target="_blank" rel="noopener">楽天で探す</a>`
-      : `<a href="${L.map(c === 'super' ? 'スーパー ワイン' : c === 'conv' ? 'コンビニ' : '酒屋 ワインショップ')}" target="_blank" rel="noopener">近くの店を地図で探す</a>`;
+      : `<a href="${L.map(c === 'super' ? 'スーパー' : c === 'conv' ? 'コンビニ' : 'ワイン 販売店')}" target="_blank" rel="noopener">近くの店を地図で探す</a>`;
     return `<div class="route"><div class="ico" aria-hidden="true">${ch.ico}</div><div><div class="t">${ch.name}</div><div class="muted small">${ch.hint}</div>${a}</div></div>`;
   }).join('');
   const sure = routes.length >= 3 ? '◎ とても手に入りやすい' : routes.length === 2 ? '○ 手に入りやすい' : '△ ルートは1つ';
   return `<section class="card"><h2>土曜までの入手プラン <span class="badge">${sure}</span></h2>
-    ${dl}${rows}
+    ${dl}${rows}${myStoresBlock(w)}
     <div class="btns"><button class="btn" data-act="buy" data-v="${w.id}">買えた・注文した</button><button class="btn ghost" data-act="soldout" data-v="${w.id}">売り切れだった</button></div>
     <p class="note">在庫はリアルタイムでは確認していません。全国で広く流通している定番銘柄だけを候補にし、売り切れのときは「売り切れだった」を押すと、すぐ買える次の1本に切り替えます。</p>
   </section>`;
+}
+function myStoresBlock(w) {
+  if (!S.stores.length) {
+    return `<div class="route"><div class="ico" aria-hidden="true">🏬</div><div><div class="t">いつものお店</div>
+      <div class="muted small">よく行くお店を登録すると、そのお店にあったかどうかを記録でき、見つかったワインを優先して勧めます。</div>
+      <button class="linkbtn" data-act="go" data-v="settings">お店を登録する</button></div></div>`;
+  }
+  return `<div class="mystores"><div class="t">いつものお店にあった?</div>${S.stores.map(st => {
+    const rec = stockAt(st, w.id);
+    const state = !rec ? '<span class="muted">未確認</span>' : rec.ok ? `<span class="status-ok">✓ あった(${rec.date.slice(5).replace('-', '/')})</span>` : `<span class="ng">✕ なかった(${rec.date.slice(5).replace('-', '/')})</span>`;
+    return `<div class="storerow"><div class="grow"><div class="nm">🏬 ${esc(st.name)}</div><div class="small">${state} ・ <a href="${links(w).map(st.name)}" target="_blank" rel="noopener">地図</a></div></div>
+      <button class="btn sm ${rec && rec.ok ? '' : 'plain'}" data-act="stock" data-v="${st.id}" data-w="${w.id}" data-ok="1" aria-pressed="${!!(rec && rec.ok)}">あった</button>
+      <button class="btn sm ${rec && !rec.ok ? '' : 'plain'}" data-act="stock" data-v="${st.id}" data-w="${w.id}" data-ok="0" aria-pressed="${!!(rec && !rec.ok)}">なかった</button></div>`;
+  }).join('')}</div>`;
 }
 function altCard(r) {
   if (!r.alts.length) return '';
@@ -559,7 +585,8 @@ function viewBook() {
       return `<div class="row" ${ng ? 'style="opacity:.5"' : ''}><div class="grow">
         <div class="nm"><span class="dot ${w.type}"></span>${esc(w.name)}</div>
         <div class="muted small">${esc(w.producer)}・${esc(w.country)}・${esc(w.grape)}</div>
-        <div class="small">${yen(w.price)}前後 ・ ${ok.length ? ok.map(c => CHANNELS[c].ico).join('') + ' 土曜に入手可' : '<span class="muted">あなたの買い方では入手ルートなし</span>'}${r ? ` ・ <span class="stars">${'★'.repeat(r)}</span>` : ''}</div></div>
+        <div class="small">${yen(w.price)}前後 ・ ${ok.length ? ok.map(c => CHANNELS[c].ico).join('') + ' 土曜に入手可' : '<span class="muted">あなたの買い方では入手ルートなし</span>'}${r ? ` ・ <span class="stars">${'★'.repeat(r)}</span>` : ''}</div>
+        ${foundAt(w.id).length ? `<div class="small status-ok">🏬 ${foundAt(w.id).map(x => esc(x.name)).join('、')}にあった</div>` : ''}</div>
         <button class="iconbtn ${S.fav.includes(w.id) ? 'on' : ''}" data-act="fav" data-v="${w.id}" aria-label="お気に入り" aria-pressed="${S.fav.includes(w.id)}">♥</button>
         <button class="iconbtn" data-act="note" data-v="${w.id}" aria-label="感想を記録">✎</button>
         <button class="iconbtn ${ng ? 'on' : ''}" data-act="ng" data-v="${w.id}" aria-label="おすすめに出さない" aria-pressed="${ng}">🚫</button></div>`; }).join('') || '<p class="muted">該当するワインがありません。</p>'}</div>
@@ -586,6 +613,15 @@ function viewSettings() {
       <select id="cutoff" data-set="cutoff">${[9, 10, 11, 12, 13, 14, 15].map(h => `<option value="${h}" ${st.cutoff === h ? 'selected' : ''}>${h}:00 まで</option>`).join('')}</select>
       <p class="muted small" style="margin:6px 0 0">この時刻を過ぎると、ネット通販でしか買えないワインは候補から外します。金曜の注文は日曜着になることが多いため、木曜のうちに注文する前提です。土曜に届くかはお住まいの地域とショップ次第なので、余裕のある時刻にしてください。</p></div>
     <div class="field typerow"><span class="lbl" style="margin:0">確実重視(店頭を含む2ルート以上の銘柄だけ)</span>${seg('sure', st.sure, [[false, 'オフ'], [true, 'オン']])}</div></section>
+
+  <section class="card"><h2>いつものお店</h2>
+    <p class="muted small" style="margin-top:0">よく行くお店を登録しておくと、提案された1本がそのお店にあったかを記録できます。見つかったワインは優先して勧め、ほかの買い方に関係なく候補に入れます。</p>
+    ${S.stores.map(st => `<div class="row"><div class="grow"><div class="nm">🏬 ${esc(st.name)}</div><div class="muted small">記録 ${Object.keys((S.stock || {})[st.id] || {}).length}件</div></div>
+      <button class="iconbtn" data-act="storedel" data-v="${st.id}" aria-label="${esc(st.name)}を削除">🗑</button></div>`).join('')}
+    <div class="field"><label for="storeName">お店を追加</label>
+      <div class="addrow"><input type="text" id="storeName" maxlength="40" placeholder="例: カルディ ○○店" autocomplete="off"><button class="btn sm" data-act="storeadd">追加</button></div>
+      <div class="chips" style="margin-top:8px">${['カルディ', '成城石井', 'やまや', 'イオン', 'イトーヨーカドー', 'カクヤス'].map(c => `<button class="chip" data-act="storechain" data-v="${c}">${c}</button>`).join('')}</div>
+      <p class="muted small" style="margin:6px 0 0">チェーン名を押してから、店名(○○店)を書き足してください。地図ではこの名前で検索します。</p></div></section>
 
   <section class="card"><h2>好みのタイプ</h2>
     ${Object.entries(TYPES).map(([k, v]) => `<div class="typerow"><span><span class="dot ${k}"></span>${v}</span>${seg('type.' + k, st.types[k], [[0, '飲まない'], [1, 'ふつう'], [2, '好き']])}</div>`).join('')}
@@ -750,6 +786,30 @@ const actions = {
     if (p === 'granted') { await notifyNow('木曜のソムリエ 🍷', '通知の準備ができました'); toast('通知をオンにしました'); }
     else toast('通知が許可されませんでした。ブラウザの設定を確認してください');
   },
+  storechain: v => { const el = $('#storeName'); el.value = v + ' '; el.focus(); return false; },
+  storeadd: () => {
+    const el = $('#storeName'), name = el.value.trim().replace(/\s+/g, ' ');
+    if (!name) { toast('お店の名前を入れてください'); el.focus(); return false; }
+    if (S.stores.some(x => x.name === name)) { toast('すでに登録されています'); return false; }
+    if (S.stores.length >= 10) { toast('登録できるのは10店までです'); return false; }
+    S.stores.push({ id: 's' + Date.now().toString(36), name: name.slice(0, 40) }); toast(`「${name}」を登録しました`);
+  },
+  storedel: async v => {
+    const st = S.stores.find(x => x.id === v); if (!st) return false;
+    if (!(await ask(`「${st.name}」と、そのお店の記録を削除しますか?`, '削除する'))) return false;
+    S.stores = S.stores.filter(x => x.id !== v); delete S.stock[v];
+  },
+  stock: (v, b) => {
+    const rec = ((S.stock[v] ||= {})[b.dataset.w]);
+    const ok = b.dataset.ok === '1';
+    if (rec && rec.ok === ok) delete S.stock[v][b.dataset.w]; // もう一度押すと取り消し
+    else {
+      S.stock[v][b.dataset.w] = { ok, date: ymd(now()) };
+      const ws = weekState(), next = ws.wk.status === 'bought' ? null : (pickFor(ws).top || {}).w;
+      toast(ok ? '記録しました。このお店で買えるワインとして優先します'
+        : next && next.id !== b.dataset.w ? `記録しました。見つかりやすい「${next.name}」に切り替えました` : '記録しました');
+    }
+  },
   heropick: () => { $('#heroFile').click(); return false; },
   heroclear: () => { try { localStorage.removeItem(HERO_KEY); } catch (e) {} heroImg = DEFAULT_HERO; render(); return false; },
   export: () => { download('thursday-sommelier-data.json', JSON.stringify(S, null, 2), 'application/json'); return false; },
@@ -765,6 +825,9 @@ document.addEventListener('click', async e => {
   const res = await actions[b.dataset.act](b.dataset.v, b);
   if (res === false) return;
   save(); render();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'storeName' && !e.isComposing) { e.preventDefault(); actions.storeadd(); save(); render(); }
 });
 document.addEventListener('change', e => {
   const el = e.target;
