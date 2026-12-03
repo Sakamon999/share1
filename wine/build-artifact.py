@@ -12,7 +12,7 @@ app = read("app.js").replace("const DEFAULT_HERO = 'hero.jpg';", f"const DEFAULT
 assert hero in app, "DEFAULT_HERO の行が見つかりません"
 js = (read("wines.js") + "\n" + app).replace("</script", "<\\/script")
 out = (
-    "<title>金曜のソムリエ</title>\n"
+    "<title>木曜のソムリエ</title>\n"
     '<meta name="claude:viewport-fit-sides" content="cover">\n'
     f"<style>\n{read('style.css')}</style>\n{body}<script>\n{js}</script>\n"
 )

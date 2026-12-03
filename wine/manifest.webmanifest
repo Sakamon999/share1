@@ -1,7 +1,7 @@
 {
-  "name": "金曜のソムリエ",
-  "short_name": "金曜のソムリエ",
-  "description": "毎週金曜の朝、週末に飲む1本を提案するワインアプリ",
+  "name": "木曜のソムリエ",
+  "short_name": "木曜のソムリエ",
+  "description": "毎週木曜の朝、週末に飲む1本を提案するワインアプリ",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

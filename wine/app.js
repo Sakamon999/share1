@@ -1,4 +1,4 @@
-/* 金曜のソムリエ — 毎週金曜の朝、週末に飲む1本を選ぶ */
+/* 木曜のソムリエ — 毎週木曜の朝、週末に飲む1本を選ぶ(ネット注文でも土曜に届くよう木曜に公開) */
 (() => {
 'use strict';
 
@@ -14,7 +14,7 @@ const CHANNELS = {
   super: { ico: '🛒', name: 'スーパー', hint: 'イオン、イトーヨーカドーなど大型店のワイン売場' },
   conv: { ico: '🏪', name: 'コンビニ', hint: '品揃えは店舗によります' },
   shop: { ico: '🍾', name: '酒専門店・百貨店', hint: 'やまや、カクヤス、成城石井、百貨店の酒売場など' },
-  online: { ico: '📦', name: 'ネット通販(翌日配送)', hint: '注文画面で「土曜着」を必ず確認' },
+  online: { ico: '📦', name: 'ネット通販', hint: '木曜に注文し、注文画面で「土曜着」を必ず確認' },
 };
 const STORE_CH = ['super', 'conv', 'shop'];
 const CITIES = {
@@ -24,7 +24,7 @@ const CITIES = {
 };
 const PRESETS = [[0, 1000], [1000, 2000], [2000, 3500], [3500, 6000], [6000, 12000]];
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
-const KEY = 'friday-sommelier.v1';
+const KEY = 'friday-sommelier.v1'; // 保存データの名前(旧アプリ名のまま。変えると記録が消える)
 const WINES = window.WINES;
 const byId = Object.fromEntries(WINES.map(w => [w.id, w]));
 
@@ -98,23 +98,28 @@ const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const atHour = (d, h) => { const x = new Date(d); x.setHours(h, 0, 0, 0); return x; };
 
-// 対象の金曜日: 金土日はその週の金曜、月〜木は次の金曜
-function targetFriday(t = now()) {
-  const day = t.getDay();
-  const diff = day === 5 ? 0 : day === 6 ? -1 : day === 0 ? -2 : 5 - day;
-  return atHour(addDays(t, diff), 0);
+// 公開日は木曜(ネット通販は金曜注文だと日曜着になるため、木曜に注文できるようにする)
+// 対象の木曜日: 木金土日はその週の木曜、月〜水は次の木曜
+const PICK_DAY = 4;
+function targetDay(t = now()) {
+  const diff = ((t.getDay() - PICK_DAY + 7) % 7);
+  const back = diff <= 3 ? -diff : 7 - diff;
+  return atHour(addDays(t, back), 0);
 }
 function weekState() {
-  const t = now(), fri = targetFriday(t), key = ymd(fri);
-  const reveal = atHour(fri, S.settings.hour);
+  const t = now(), day = targetDay(t), key = ymd(day);
+  // 金曜公開だった頃の記録(キーが翌日の金曜)を引き継ぐ
+  const oldKey = ymd(addDays(day, 1));
+  if (!S.weeks[key] && S.weeks[oldKey]) { S.weeks[key] = S.weeks[oldKey]; delete S.weeks[oldKey]; }
+  const reveal = atHour(day, S.settings.hour);
   const wk = (S.weeks[key] ||= { skipped: [], status: 'pending' });
-  return { t, fri, sat: addDays(fri, 1), key, reveal, wk, revealed: t >= reveal || !!wk.peek };
+  return { t, day, sat: addDays(day, 2), key, reveal, wk, revealed: t >= reveal || !!wk.peek };
 }
 
 // ───────── 入手ルート ─────────
-// 土曜に確実に手に入るルートだけを残す。ネット通販は金曜の締切時刻を過ぎたら外す。
+// 土曜に確実に手に入るルートだけを残す。ネット通販は木曜の締切時刻を過ぎたら外す(金曜注文は日曜着になるため)。
 function liveChannels(ws) {
-  const cutoff = atHour(ws.fri, S.settings.cutoff);
+  const cutoff = atHour(ws.day, S.settings.cutoff);
   const onlineOk = ws.t < cutoff;
   return S.settings.channels.filter(c => c !== 'online' || onlineOk);
 }
@@ -252,7 +257,7 @@ function scoreWine(w, ws, wx, live) {
   const mine = lastRating(w.id);
   if (mine != null) s -= mine >= 4 ? 8 : 25;
   const recent = Object.entries(S.weeks).filter(([k, v]) => k !== ws.key && v.id === w.id).map(([k]) => k).sort().pop();
-  if (recent && (ws.fri - new Date(recent)) / 864e5 < 60) s -= 40;
+  if (recent && (ws.day - new Date(recent)) / 864e5 < 60) s -= 40;
   const tried = S.notes.map(n => byId[n.id]).filter(Boolean);
   if (tried.length && st.adventure) {
     if (!tried.some(o => grapeKey(o) === grapeKey(w))) { s += st.adventure * 3; why.push([st.adventure * 2, `まだ記録のない品種「${grapeKey(w)}」で新しい発見を`]); }
@@ -261,7 +266,7 @@ function scoreWine(w, ws, wx, live) {
   if (S.fav.includes(w.id)) { s += 5; why.push([3, 'お気に入りに登録した銘柄です']); }
 
   // 季節
-  const m = ws.fri.getMonth() + 1, dd = ws.fri.getDate();
+  const m = ws.day.getMonth() + 1, dd = ws.day.getDate();
   if (w.region === 'ボジョレー' && (m === 11 && dd >= 15 || m === 12 && dd <= 10)) { s += 6; why.push([5, 'ボジョレーの季節。新酒の話題と一緒に楽しめます']); }
   if (m === 12 && dd >= 18 && w.type === 'sparkling') { s += 5; why.push([4, '年末の食卓に泡を1本']); }
 
@@ -404,7 +409,7 @@ function viewHome() {
         <div class="big" aria-hidden="true">🍷</div>
         <div class="eyebrow">次のおすすめ</div>
         <div class="count">${days ? `${days}日 ` : ''}${hrs}時間 ${mins}分後</div>
-        <p class="muted">${ws.fri.getMonth() + 1}月${ws.fri.getDate()}日(金)${st.hour}:00 に、土曜に手に入る1本をお届けします。<br>予算 ${yen(st.min)}〜${yen(st.max)}</p>
+        <p class="muted">${ws.day.getMonth() + 1}月${ws.day.getDate()}日(木)${st.hour}:00 に、土曜に手に入る1本をお届けします。<br>予算 ${yen(st.min)}〜${yen(st.max)}</p>
         <div class="btns"><button class="btn ghost" data-act="peek">待ちきれないので先に見る</button></div>
       </section>${reviewCard}${planCard(ws)}${triviaCard(ws)}`;
   }
@@ -430,7 +435,7 @@ function viewHome() {
     <div class="hero-head">
       ${bottle(w.type)}
       <div>
-        <div class="eyebrow">${ws.fri.getMonth() + 1}月${ws.fri.getDate()}日の週の1本</div>
+        <div class="eyebrow">${ws.day.getMonth() + 1}月${ws.day.getDate()}日の週の1本</div>
         <h2>${esc(w.name)}</h2>
         <div class="meta">${esc(w.producer)}<br>${esc(w.country)}・${esc(w.region)}</div>
         <div class="meta"><span class="badge">${TYPES[w.type]}</span> ${esc(w.grape)}</div>
@@ -469,14 +474,14 @@ function getCard(ws, r) {
       <p class="muted">飲んだら感想を記録すると、次回からの提案があなた好みに近づきます。</p>
       <div class="btns"><button class="btn" data-act="note" data-v="${w.id}" data-week="${ws.key}">飲んだ感想を記録する</button><button class="btn plain" data-act="unbuy">手配を取り消す</button></div></section>`;
   }
-  const cutoff = atHour(ws.fri, st.cutoff), onlineLive = r.live.includes('online');
+  const cutoff = atHour(ws.day, st.cutoff), onlineLive = r.live.includes('online');
   const wantsOnline = st.channels.includes('online');
   let dl = '';
   if (wantsOnline && onlineLive) {
     const m = Math.max(0, Math.round((cutoff - ws.t) / 6e4));
-    dl = `<div class="deadline">📦 ネット注文は<b>金曜${st.cutoff}:00まで</b>(あと${Math.floor(m / 60)}時間${m % 60}分)。過ぎたら自動的に店頭で買えるワインに切り替えます。</div>`;
+    dl = `<div class="deadline">📦 ネット注文は<b>木曜${st.cutoff}:00まで</b>(あと${Math.floor(m / 60)}時間${m % 60}分)。過ぎたら自動的に店頭で買えるワインに切り替えます。</div>`;
   } else if (wantsOnline) {
-    dl = `<div class="deadline late">ネット注文の締切(金曜${st.cutoff}:00)を過ぎたため、店頭で買えるワインだけから選んでいます。</div>`;
+    dl = `<div class="deadline late">ネット注文の締切(木曜${st.cutoff}:00)を過ぎたため、店頭で買えるワインだけから選んでいます。</div>`;
   }
   const rows = routes.map(c => {
     const ch = CHANNELS[c];
@@ -577,9 +582,9 @@ function viewSettings() {
   <section class="card"><h2>買い方(土曜までの入手ルート)</h2>
     <p class="muted small" style="margin-top:0">ここで選んだルートで土曜までに手に入るワインだけをおすすめします。</p>
     <div class="chips">${Object.entries(CHANNELS).map(([k, c]) => `<button class="chip ${st.channels.includes(k) ? 'on' : ''}" data-act="channel" data-v="${k}" aria-pressed="${st.channels.includes(k)}">${c.ico} ${c.name}</button>`).join('')}</div>
-    <div class="field"><label for="cutoff">ネット注文の締切(金曜)</label>
+    <div class="field"><label for="cutoff">ネット注文の締切(木曜)</label>
       <select id="cutoff" data-set="cutoff">${[9, 10, 11, 12, 13, 14, 15].map(h => `<option value="${h}" ${st.cutoff === h ? 'selected' : ''}>${h}:00 まで</option>`).join('')}</select>
-      <p class="muted small" style="margin:6px 0 0">この時刻を過ぎると、ネット通販でしか買えないワインは候補から外します。翌日に届くかはお住まいの地域とショップ次第なので、余裕のある時刻にしてください。</p></div>
+      <p class="muted small" style="margin:6px 0 0">この時刻を過ぎると、ネット通販でしか買えないワインは候補から外します。金曜の注文は日曜着になることが多いため、木曜のうちに注文する前提です。土曜に届くかはお住まいの地域とショップ次第なので、余裕のある時刻にしてください。</p></div>
     <div class="field typerow"><span class="lbl" style="margin:0">確実重視(店頭を含む2ルート以上の銘柄だけ)</span>${seg('sure', st.sure, [[false, 'オフ'], [true, 'オン']])}</div></section>
 
   <section class="card"><h2>好みのタイプ</h2>
@@ -593,13 +598,13 @@ function viewSettings() {
     ${EMBED ? '<p class="muted small" style="margin:8px 0 0">この画面(claude.ai 上)では外部の天気予報を取得できないため、季節の目安の気温で選びます。</p>'
       : '<div class="btns"><button class="btn plain sm" data-act="geo">現在地を使う</button></div><p class="muted small" style="margin:8px 0 0">天気は Open-Meteo の予報を使います。送るのは緯度・経度だけです。</p>'}</section>
 
-  <section class="card"><h2>金曜朝のお知らせ</h2>
-    <div class="field" style="margin-top:0"><label for="hour">おすすめを公開する時刻(金曜)</label>
+  <section class="card"><h2>木曜朝のお知らせ</h2>
+    <div class="field" style="margin-top:0"><label for="hour">おすすめを公開する時刻(木曜)</label>
       <select id="hour" data-set="hour">${[5, 6, 7, 8, 9, 10].map(h => `<option value="${h}" ${st.hour === h ? 'selected' : ''}>${h}:00</option>`).join('')}</select></div>
-    <div class="btns"><button class="btn" data-act="ics">カレンダーに毎週金曜の予定を追加</button>
+    <div class="btns"><button class="btn" data-act="ics">カレンダーに毎週木曜の予定を追加</button>
       ${EMBED ? '' : `<button class="btn ghost" data-act="notify">${perm === 'granted' ? '通知はオンです(テスト送信)' : 'ブラウザ通知を許可する'}</button>`}</div>
-    <p class="note">${EMBED ? `このアプリからプッシュ通知は送れません。「カレンダーに追加」で保存したファイルを開くと、毎週金曜${st.hour}:00にリマインドが出ます。`
-      : `このアプリはサーバーを持たないため、アプリを閉じている間のプッシュ通知は送れません。確実に気づくには「カレンダーに追加」がおすすめです(金曜${st.hour}:00にリマインドが出ます)。ブラウザ通知は、金曜にアプリを開いたときに表示します。`}</p></section>
+    <p class="note">${EMBED ? `このアプリからプッシュ通知は送れません。「カレンダーに追加」で保存したファイルを開くと、毎週木曜${st.hour}:00にリマインドが出ます。`
+      : `このアプリはサーバーを持たないため、アプリを閉じている間のプッシュ通知は送れません。確実に気づくには「カレンダーに追加」がおすすめです(木曜${st.hour}:00にリマインドが出ます)。ブラウザ通知は、木曜にアプリを開いたときに表示します。`}</p></section>
 
   <section class="card"><h2>トップの写真</h2>
     <p class="muted small" style="margin-top:0">「今週の1本」のいちばん上に表示する写真です。レストランのテーブルやお気に入りの1枚をどうぞ。写真はこの端末にだけ保存されます。</p>
@@ -660,23 +665,23 @@ async function notifyNow(title, body) {
     return true;
   } catch (e) { return false; }
 }
-async function fridayNotify() {
+async function pickDayNotify() {
   const ws = weekState();
-  if (ws.t.getDay() !== 5 || ws.t < ws.reveal || ws.wk.notified) return;
+  if (ws.t.getDay() !== PICK_DAY || ws.t < ws.reveal || ws.wk.notified) return;
   const r = pickFor(ws); if (!r.top) return;
   if (await notifyNow('今週の1本が決まりました 🍷', `${r.top.w.name}(${yen(r.top.w.price)}前後)`)) { ws.wk.notified = true; persist(); }
 }
 async function downloadICS() {
   const h = S.settings.hour, t = now();
-  let fri = targetFriday(t); if (atHour(fri, h) <= t) fri = addDays(fri, 7);
-  const dt = `${fri.getFullYear()}${pad(fri.getMonth() + 1)}${pad(fri.getDate())}T${pad(h)}0000`;
+  let d = targetDay(t); if (atHour(d, h) <= t) d = addDays(d, 7);
+  const dt = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(h)}0000`;
   const url = EMBED ? '' : location.href.split('?')[0].split('#')[0];
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Friday Sommelier//JA', 'BEGIN:VEVENT',
-    `UID:friday-sommelier-${Date.now()}@local`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`,
-    `DTSTART:${dt}`, 'DURATION:PT15M', 'RRULE:FREQ=WEEKLY;BYDAY=FR',
-    'SUMMARY:🍷 今週の1本をチェック', `DESCRIPTION:金曜のソムリエを開いて、週末の1本を確認しましょう。${url ? '\\n' + url : ''}`, ...(url ? [`URL:${url}`] : []),
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Thursday Sommelier//JA', 'BEGIN:VEVENT',
+    `UID:thursday-sommelier-${Date.now()}@local`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`,
+    `DTSTART:${dt}`, 'DURATION:PT15M', 'RRULE:FREQ=WEEKLY;BYDAY=TH',
+    'SUMMARY:🍷 今週の1本をチェック', `DESCRIPTION:木曜のソムリエを開いて、週末の1本を確認しましょう。${url ? '\\n' + url : ''}`, ...(url ? [`URL:${url}`] : []),
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:今週の1本をチェック', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-  if (await download('friday-sommelier.ics', ics, 'text/calendar')) toast('ファイルを開くとカレンダーに追加できます');
+  if (await download('thursday-sommelier.ics', ics, 'text/calendar')) toast('ファイルを開くとカレンダーに追加できます');
 }
 async function download(name, text, type) {
   if (EMBED) {
@@ -742,12 +747,12 @@ const actions = {
   notify: async () => {
     if (!('Notification' in window)) { toast('このブラウザは通知に対応していません'); return false; }
     const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
-    if (p === 'granted') { await notifyNow('金曜のソムリエ 🍷', '通知の準備ができました'); toast('通知をオンにしました'); }
+    if (p === 'granted') { await notifyNow('木曜のソムリエ 🍷', '通知の準備ができました'); toast('通知をオンにしました'); }
     else toast('通知が許可されませんでした。ブラウザの設定を確認してください');
   },
   heropick: () => { $('#heroFile').click(); return false; },
   heroclear: () => { try { localStorage.removeItem(HERO_KEY); } catch (e) {} heroImg = DEFAULT_HERO; render(); return false; },
-  export: () => { download('friday-sommelier-data.json', JSON.stringify(S, null, 2), 'application/json'); return false; },
+  export: () => { download('thursday-sommelier-data.json', JSON.stringify(S, null, 2), 'application/json'); return false; },
   import: () => { $('#importFile').click(); return false; },
   reset: async () => { if (await ask('設定と記録をすべて消去します。元に戻せません。', 'すべて消去する')) { S = defaults(); toast('消去しました'); } else return false; },
 };
@@ -794,8 +799,8 @@ async function refreshWeather() { if (await fetchWeather(weekState())) render();
 if (EMBED) document.documentElement.classList.add('embed');
 render();
 cloudInit();
-refreshWeather().then(fridayNotify);
+refreshWeather().then(pickDayNotify);
 setInterval(() => { if (tab === 'home' && !$('#dlg').open && !weekState().revealed) render(); }, 60000); // カウントダウンの更新
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); refreshWeather().then(fridayNotify); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); refreshWeather().then(pickDayNotify); } });
 if (!EMBED && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
