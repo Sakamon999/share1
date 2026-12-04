@@ -284,3 +284,10 @@ h3.sub { font-size: 14px; margin: 16px 0 8px; font-family: var(--serif); }
 .badge2 b { font-size: 13px; color: var(--sub); }
 .badge2.got { border-color: var(--gold); background: var(--bg); }
 .badge2.got b { color: var(--ink); }
+
+/* 棚の写真から代わりを探す */
+.shelfpick { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.shelfpick.best { border-color: var(--wine); }
+.shelfpick .nm { font-weight: 700; margin-top: 2px; }
+#dlg ol li { margin: 2px 0; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
