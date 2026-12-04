@@ -42,6 +42,7 @@ const defaults = () => ({
   notes: [],   // { id, date, rating, memo }
   fav: [], ng: [], weather: {},
   stores: [], // いつものお店 { id, name }
+  finds: [], // 棚で見つけたワイン { id, name, price, why, where, memo, date, week } 写真は別に保存
   stock: {},  // storeId -> wineId -> { ok, date } 店頭で「あった/なかった」の記録
 });
 let S = load();
@@ -84,11 +85,68 @@ async function cloudInit() {
     const snap = await doc.get();
     const remote = snap.exists ? snap.data() : null;
     cloudDoc = doc;
+    const col = db.collection('data/users/' + id); // 写真は 1枚1ドキュメント(photo-<id>)
+    photoCol = { doc: k => col.doc('photo-' + k) };
     if (remote && typeof remote.json === 'string' && (remote.updatedAt || 0) > (S.updatedAt || 0)) {
       const j = JSON.parse(remote.json);
       if (j && j.settings) { try { localStorage.setItem(KEY, remote.json); } catch (e) {} S = load(); S.updatedAt = remote.updatedAt; render(); }
     } else if (S.updatedAt) cloudPush();
+    photoSync();
   } catch (e) { /* 使えないときは端末内の保存だけで動く */ }
+}
+
+// ───────── 見つけたワインの写真 ─────────
+// 写真は状態とは別に、端末内(localStorage)と、claude.ai 版ではアカウント(1枚1ドキュメント)に保存する
+const PHOTO_KEY = 'friday-sommelier.photos';
+let photos = (() => { try { return JSON.parse(localStorage.getItem(PHOTO_KEY)) || {}; } catch (e) { return {}; } })();
+let photoCol = null;
+function photoPut(id, url) {
+  photos[id] = url;
+  try { localStorage.setItem(PHOTO_KEY, JSON.stringify(photos)); } catch (e) { toast('端末の保存容量がいっぱいで、写真を保存できませんでした'); }
+  if (photoCol) photoCol.doc(id).set({ img: url }).catch(() => {});
+}
+function photoDel(id) {
+  delete photos[id];
+  try { localStorage.setItem(PHOTO_KEY, JSON.stringify(photos)); } catch (e) {}
+  if (photoCol) photoCol.doc(id).delete().catch(() => {});
+}
+async function photoSync() {
+  // ほかの端末で撮った写真を取りに行き、この端末にしかない写真は送る
+  if (!photoCol) return;
+  let got = false;
+  for (const f of S.finds || []) {
+    try {
+      if (photos[f.id]) { const sn = await photoCol.doc(f.id).get(); if (!sn.exists) await photoCol.doc(f.id).set({ img: photos[f.id] }); continue; }
+      const sn = await photoCol.doc(f.id).get();
+      if (sn.exists && typeof sn.data().img === 'string' && sn.data().img.startsWith('data:image/')) { photos[f.id] = sn.data().img; got = true; }
+    } catch (e) { /* 次の機会に */ }
+  }
+  if (got) { try { localStorage.setItem(PHOTO_KEY, JSON.stringify(photos)); } catch (e) {} render(); }
+}
+// 写真を小さくして保存する。box=[左,上,右,下](0〜1)があればその部分を切り抜く
+async function shrinkPhoto(file, box) {
+  const bmp = await createImageBitmap(file);
+  let sx = 0, sy = 0, sw = bmp.width, sh = bmp.height;
+  if (Array.isArray(box) && box.length === 4 && box.every(v => typeof v === 'number' && v >= 0 && v <= 1) && box[2] > box[0] && box[3] > box[1]) {
+    const [l, t, r, b] = box, pw = (r - l) * 0.25, ph = (b - t) * 0.08;
+    sx = Math.max(0, (l - pw)) * bmp.width; sy = Math.max(0, (t - ph)) * bmp.height;
+    sw = Math.min(1, r + pw) * bmp.width - sx; sh = Math.min(1, b + ph) * bmp.height - sy;
+    if (sw < 40 || sh < 40) { sx = 0; sy = 0; sw = bmp.width; sh = bmp.height; }
+  }
+  const k = Math.min(1, 480 / Math.max(sw, sh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+  c.getContext('2d').drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  bmp.close && bmp.close();
+  return c.toDataURL('image/jpeg', 0.72);
+}
+function addFind(info, img) {
+  const f = { id: 'f' + Date.now().toString(36), name: String(info.name || '').slice(0, 80), price: String(info.price || '').slice(0, 40),
+    why: String(info.why || '').slice(0, 200), where: String(info.where || '').slice(0, 60), memo: String(info.memo || '').slice(0, 200),
+    date: ymd(now()), week: info.week || null, orig: info.orig || null };
+  S.finds.unshift(f);
+  if (img) photoPut(f.id, img);
+  return f;
 }
 
 // ───────── 日付 ─────────
@@ -613,7 +671,7 @@ function shelfPrompt(ws, forJson) {
     `週末の気温の目安: 最高${r.wx.tmax}℃前後`,
     '選び方: 本来のおすすめと同じタイプ・近い味わいを最優先し、次に料理との相性と予算を見てください。値札が読める場合は値札の価格を使い、読めない場合は推測と分かるように書いてください。写真に写っていない銘柄は挙げないでください。',
   ];
-  if (forJson) lines.push('JSONだけで答えてください。形式: {"seen":"写真から読み取れた棚の様子を1文","picks":[{"name":"ラベルや値札から読んだ名前","price":"値札の価格(例: 税込1,428円)","where":"棚の中の目印(例: 中段・紫のラベル)","why":"選んだ理由を1〜2文","tip":"飲み方の一言"}]} picksは良い順に最大3件。ワインが写っていなければpicksは空にしてseenで理由を書いてください。');
+  if (forJson) lines.push('JSONだけで答えてください。形式: {"seen":"写真から読み取れた棚の様子を1文","picks":[{"name":"ラベルや値札から読んだ名前","price":"値札の価格(例: 税込1,428円)","where":"棚の中の目印(例: 中段・紫のラベル)","why":"選んだ理由を1〜2文","tip":"飲み方の一言","box":[左,上,右,下]}]} boxはそのボトル1本が写っている範囲を写真の幅・高さに対する0〜1の割合で表したもの picksは良い順に最大3件。ワインが写っていなければpicksは空にしてseenで理由を書いてください。');
   else lines.push('いちばんのおすすめ1本と、次点を2本まで、値段・棚の目印・選んだ理由つきで短く教えてください。');
   return lines.join('\n');
 }
@@ -655,9 +713,15 @@ async function shelfAsk(file) {
   dlg.onclick = ev => {
     const b = ev.target.closest('button'); if (!b) return;
     if ('pick' in b.dataset) {
-      const p = picks[+b.dataset.pick];
-      weekState().wk.sub = { name: String(p.name).slice(0, 80), price: String(p.price || '').slice(0, 40), date: ymd(now()) };
-      save(); toast('代わりの1本としてメモしました'); dlg.close(); render();
+      const p = picks[+b.dataset.pick], ws2 = weekState(), top = pickFor(ws2).top;
+      b.disabled = true;
+      shrinkPhoto(file, p.box).catch(() => shrinkPhoto(file)).catch(() => null).then(img => {
+        const old = (S.finds || []).find(x => x.week === ws2.key && x.id === (ws2.wk.sub || {}).find);
+        if (old) { S.finds = S.finds.filter(x => x !== old); photoDel(old.id); }
+        const f = addFind({ ...p, week: ws2.key, orig: top ? top.w.id : null }, img);
+        ws2.wk.sub = { name: f.name, price: f.price, date: f.date, find: f.id };
+        save(); toast('代わりの1本として、写真つきで図鑑に残しました'); dlg.close(); render();
+      });
     } else if ('close' in b.dataset) dlg.close();
   };
 }
@@ -749,7 +813,7 @@ function viewBook() {
   if (bookBudget) list = list.filter(w => w.price >= st.min && w.price <= st.max);
   list = [...list].sort((a, b) => a.price - b.price);
   const f = (k, label) => `<button class="chip ${bookFilter === k ? 'on' : ''}" data-act="bfilter" data-v="${k}" aria-pressed="${bookFilter === k}">${label}</button>`;
-  return `<section class="card"><h2>ワイン図鑑 <span class="muted small">全${WINES.length}本</span></h2>
+  return `${findsCard()}<section class="card"><h2>ワイン図鑑 <span class="muted small">全${WINES.length}本</span></h2>
     <div class="chips">${f('all', 'すべて')}${Object.entries(TYPES).map(([k, v]) => f(k, v)).join('')}${f('fav', '♥')}
       <button class="chip ${bookBudget ? 'on' : ''}" data-act="bbudget" aria-pressed="${bookBudget}">予算内だけ</button></div>
     <div style="margin-top:8px">${list.map(w => {
@@ -764,6 +828,71 @@ function viewBook() {
         <button class="iconbtn" data-act="note" data-v="${w.id}" aria-label="感想を記録">✎</button>
         <button class="iconbtn ${ng ? 'on' : ''}" data-act="ng" data-v="${w.id}" aria-label="おすすめに出さない" aria-pressed="${ng}">🚫</button></div>`; }).join('') || '<p class="muted">該当するワインがありません。</p>'}</div>
     <p class="note">♥ お気に入り / ✎ 感想を記録 / 🚫 今後おすすめに出さない。価格は参考価格(税込の目安)で、お店や時期によって変わります。</p></section>`;
+}
+
+function findsCard() {
+  const fs = S.finds || [];
+  return `<section class="card"><h2>📷 棚で見つけたワイン ${fs.length ? `<span class="muted small">${fs.length}本</span>` : ''}</h2>
+    ${fs.length ? `<div class="finds">${fs.map(f => `<button class="find" data-act="find" data-v="${f.id}">
+      ${photos[f.id] ? `<img src="${photos[f.id]}" alt="" loading="lazy">` : '<span class="nophoto" aria-hidden="true">🍷</span>'}
+      <span class="nm">${esc(f.name)}</span><span class="muted small">${f.date.slice(5).replace('-', '/')}${f.price ? ` ・ ${esc(f.price)}` : ''}</span></button>`).join('')}</div>`
+      : '<p class="muted small" style="margin-top:0">お店の棚で見つけたワインを、写真と一緒に残せます。「棚の写真から代わりを探す」で選んだ1本も、ここに自動で入ります。</p>'}
+    <div class="btns"><button class="btn ghost" data-act="findnew">＋ 写真で記録する</button></div></section>`;
+}
+function openFind(id) {
+  const f = (S.finds || []).find(x => x.id === id); if (!f) return;
+  const dlg = $('#dlg'), o = f.orig && byId[f.orig];
+  dlg.innerHTML = `${photos[f.id] ? `<img class="findimg" src="${photos[f.id]}" alt="${esc(f.name)}の写真">` : ''}
+    <h2 style="margin-top:8px">${esc(f.name)}</h2>
+    <p class="small" style="margin:0">${f.date.replace(/-/g, '/')}${f.price ? ` ・ 💴 ${esc(f.price)}` : ''}${f.where ? ` ・ 📍 ${esc(f.where)}` : ''}</p>
+    ${o ? `<p class="muted small" style="margin:6px 0 0">「${esc(o.name)}」の代わりに選んだ1本</p>` : ''}
+    ${f.why ? `<p class="small" style="margin:8px 0 0">${esc(f.why)}</p>` : ''}
+    <div class="field"><label for="findMemo">メモ・感想</label><textarea id="findMemo" rows="3" maxlength="200" placeholder="味の感想、合わせた料理など">${esc(f.memo || '')}</textarea></div>
+    <div class="btns"><button type="button" class="btn plain" data-del>削除</button><button type="button" class="btn plain" data-close>閉じる</button><button type="button" class="btn" data-save>保存</button></div>`;
+  dlg.onclose = null;
+  dlg.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if ('save' in b.dataset) { f.memo = $('#findMemo').value.trim().slice(0, 200); save(); dlg.close(); toast('保存しました'); render(); }
+    else if ('close' in b.dataset) dlg.close();
+    else if ('del' in b.dataset) {
+      dlg.close();
+      if (await ask(`「${f.name}」の記録と写真を削除しますか?`, '削除する')) {
+        S.finds = S.finds.filter(x => x !== f); photoDel(f.id);
+        Object.values(S.weeks).forEach(v => { if (v.sub && v.sub.find === f.id) delete v.sub.find; });
+        save(); render();
+      }
+    }
+  };
+  dlg.showModal();
+}
+function newFind() {
+  const dlg = $('#dlg');
+  let img = null;
+  dlg.innerHTML = `<h2>棚で見つけたワインを記録</h2>
+    <div class="findpick"><button type="button" class="btn ghost" data-photo>📷 写真を撮る・選ぶ</button><img id="findPrev" class="findimg" alt="" hidden></div>
+    <div class="field"><label for="findName">名前</label><input id="findName" maxlength="80" placeholder="例: カッシェロ・デル・ディアブロ"></div>
+    <div class="field"><label for="findPrice">値段</label><input id="findPrice" maxlength="40" placeholder="例: 税込1,428円"></div>
+    <div class="field"><label for="findMemo2">メモ</label><textarea id="findMemo2" rows="2" maxlength="200" placeholder="お店、感想など"></textarea></div>
+    <div class="btns"><button type="button" class="btn plain" data-close>やめる</button><button type="button" class="btn" data-save>記録する</button></div>`;
+  const fi = $('#findFile');
+  fi.onchange = async () => {
+    const file = fi.files[0]; fi.value = ''; if (!file) return;
+    try { img = await shrinkPhoto(file); const p = $('#findPrev'); p.src = img; p.hidden = false; } catch (e) { toast('写真を読み込めませんでした'); }
+  };
+  dlg.onclose = null;
+  dlg.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if ('photo' in b.dataset) fi.click();
+    else if ('close' in b.dataset) dlg.close();
+    else if ('save' in b.dataset) {
+      const name = $('#findName').value.trim();
+      if (!name) { toast('名前を入れてください'); $('#findName').focus(); return; }
+      const before = snapshot();
+      addFind({ name, price: $('#findPrice').value.trim(), memo: $('#findMemo2').value.trim() }, img);
+      save(); dlg.close(); celebrate(before); toast('図鑑に記録しました'); render();
+    }
+  };
+  dlg.showModal();
 }
 
 // ───────── 画面: 設定 ─────────
@@ -987,9 +1116,11 @@ const actions = {
   },
   shelf: () => { if (shelfImages) $('#shelfFile').click(); else shelfHandoff(); return false; },
   subclear: () => { delete weekState().wk.sub; },
+  find: v => { openFind(v); return false; },
+  findnew: () => { newFind(); return false; },
   heropick: () => { $('#heroFile').click(); return false; },
   heroclear: () => { try { localStorage.removeItem(HERO_KEY); } catch (e) {} heroImg = DEFAULT_HERO; render(); return false; },
-  export: () => { download('thursday-sommelier-data.json', JSON.stringify(S, null, 2), 'application/json'); return false; },
+  export: () => { download('thursday-sommelier-data.json', JSON.stringify({ ...S, photos }, null, 2), 'application/json'); return false; },
   import: () => { $('#importFile').click(); return false; },
   reset: async () => { if (await ask('設定と記録をすべて消去します。元に戻せません。', 'すべて消去する')) { S = defaults(); toast('消去しました'); } else return false; },
 };
@@ -1016,6 +1147,8 @@ document.addEventListener('change', e => {
     el.files[0].text().then(t => {
       const j = JSON.parse(t);
       if (!j || typeof j !== 'object' || !j.settings) throw new Error('bad');
+      if (j.photos && typeof j.photos === 'object') { Object.entries(j.photos).forEach(([k, v]) => { if (typeof v === 'string' && v.startsWith('data:image/')) photoPut(k, v); }); }
+      delete j.photos;
       localStorage.setItem(KEY, JSON.stringify(j)); S = load(); save(); render(); toast('読み込みました');
     }).catch(() => toast('読み込めませんでした。書き出したファイルを選んでください'));
     return;
