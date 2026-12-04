@@ -550,7 +550,7 @@ function viewHome() {
 function getCard(ws, r) {
   const { w, routes } = r.top, L = links(w), st = S.settings;
   if (ws.wk.status === 'bought') {
-    return `<section class="card"><h2>入手プラン</h2><p class="status-ok">✓ 手配済み。よい週末を!</p>
+    return `<section class="card"><h2>入手プラン</h2><p class="status-ok">✓ 手配済み${ws.wk.sub ? `(代わりに「${esc(ws.wk.sub.name)}」)` : ''}。よい週末を!</p>
       <p class="muted">飲んだら感想を記録すると、次回からの提案があなた好みに近づきます。</p>
       <div class="btns"><button class="btn" data-act="note" data-v="${w.id}" data-week="${ws.key}">飲んだ感想を記録する</button><button class="btn plain" data-act="unbuy">手配を取り消す</button></div></section>`;
   }
@@ -572,7 +572,7 @@ function getCard(ws, r) {
   }).join('');
   const sure = routes.length >= 3 ? '◎ とても手に入りやすい' : routes.length === 2 ? '○ 手に入りやすい' : '△ ルートは1つ';
   return `<section class="card"><h2>土曜までの入手プラン <span class="badge">${sure}</span></h2>
-    ${dl}${rows}${myStoresBlock(w)}
+    ${dl}${rows}${myStoresBlock(w)}${shelfBlock(ws)}
     <div class="btns"><button class="btn" data-act="buy" data-v="${w.id}">買えた・注文した</button><button class="btn ghost" data-act="soldout" data-v="${w.id}">売り切れだった</button></div>
     <p class="note">在庫はリアルタイムでは確認していません。全国で広く流通している定番銘柄だけを候補にし、売り切れのときは「売り切れだった」を押すと、すぐ買える次の1本に切り替えます。</p>
   </section>`;
@@ -591,6 +591,94 @@ function myStoresBlock(w) {
       <button class="btn sm ${rec && !rec.ok ? '' : 'plain'}" data-act="stock" data-v="${st.id}" data-w="${w.id}" data-ok="0" aria-pressed="${!!(rec && !rec.ok)}">なかった</button></div>`;
   }).join('')}</div>`;
 }
+// ───────── 棚の写真から代わりを探す ─────────
+function shelfBlock(ws) {
+  const sub = ws.wk.sub;
+  const head = sub
+    ? `<div class="t">棚から見つけた代わり</div><div class="small"><b>${esc(sub.name)}</b>${sub.price ? `(${esc(sub.price)})` : ''}</div><button class="linkbtn" data-act="subclear">メモを消す</button>`
+    : `<div class="t">お店になかったら</div><div class="muted small">ワイン棚の写真を撮ると、その中から今週の1本にいちばん近い代わりを選びます。</div>`;
+  return `<div class="route shelf"><div class="ico" aria-hidden="true">📷</div><div>${head}
+    <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="shelf">${sub ? '別の棚で探し直す' : '棚の写真から代わりを探す'}</button></div></div></div>`;
+}
+function shelfPrompt(ws, forJson) {
+  const r = pickFor(ws), w = r.top.w, st = S.settings, t = st.taste;
+  const foods = (S.plan.food.length ? S.plan.food : w.foods).map(f => FOODS[f]).filter(Boolean).join('、');
+  const lines = [
+    'これはスーパーや酒屋のワイン棚の写真です。週末に飲むワインの「代わりの1本」を、この写真に写っている中から選んでください。',
+    `本来のおすすめ: ${w.name}(${w.producer}/${w.country}・${w.region}/${TYPES[w.type]}/${w.grape}/${yen(w.price)}前後)。${w.desc}`,
+    `本来のおすすめの味わい(1〜5): ボディ${w.body}・甘み${w.sweet}・酸味${w.acid}${w.type === 'red' ? `・渋み${w.tannin}` : ''}`,
+    `私の好み(1〜5): ボディ${t.body}・甘み${t.sweet}・酸味${t.acid}・渋み${t.tannin}`,
+    `予算: ${yen(st.min)}〜${yen(st.max)}(税込)`,
+    `合わせる料理: ${foods}`,
+    `週末の気温の目安: 最高${r.wx.tmax}℃前後`,
+    '選び方: 本来のおすすめと同じタイプ・近い味わいを最優先し、次に料理との相性と予算を見てください。値札が読める場合は値札の価格を使い、読めない場合は推測と分かるように書いてください。写真に写っていない銘柄は挙げないでください。',
+  ];
+  if (forJson) lines.push('JSONだけで答えてください。形式: {"seen":"写真から読み取れた棚の様子を1文","picks":[{"name":"ラベルや値札から読んだ名前","price":"値札の価格(例: 税込1,428円)","where":"棚の中の目印(例: 中段・紫のラベル)","why":"選んだ理由を1〜2文","tip":"飲み方の一言"}]} picksは良い順に最大3件。ワインが写っていなければpicksは空にしてseenで理由を書いてください。');
+  else lines.push('いちばんのおすすめ1本と、次点を2本まで、値段・棚の目印・選んだ理由つきで短く教えてください。');
+  return lines.join('\n');
+}
+let shelfCtl = null, shelfImages = false;
+// 写真を Claude に見せられる画面か(claude.ai 上のみ)。ファイル選択はタップ直後に開く必要があるので先に調べておく
+if (EMBED) cap('sample').then(sm => sm && sm.limits()).then(l => { shelfImages = !!(l && l.images); }).catch(() => {});
+async function shelfAsk(file) {
+  const dlg = $('#dlg'), ws = weekState();
+  if (!pickFor(ws).top) return;
+  shelfCtl = new AbortController();
+  dlg.innerHTML = `<h2>棚の中を探しています…</h2><p class="muted small">写真から値札とラベルを読んで、今週の1本に近いワインを選んでいます。30秒ほどかかることがあります。</p>
+    <div class="btns"><button type="button" class="btn plain" data-stop>やめる</button></div>`;
+  dlg.onclose = () => shelfCtl && shelfCtl.abort();
+  dlg.onclick = e => { if (e.target.closest('[data-stop]')) dlg.close(); };
+  if (!dlg.open) dlg.showModal();
+  const sample = await cap('sample');
+  let res;
+  try {
+    if (!sample) throw { code: 'not_granted' };
+    res = await sample.json(shelfPrompt(ws, true), { images: [file], signal: shelfCtl.signal });
+  } catch (e) {
+    if (e && e.code === 'cancelled') return;
+    const msg = { not_granted: 'この画面ではClaudeに写真を見てもらえません。', images_unavailable: 'この画面では写真を送れません。', image_rejected: 'この写真は読み込めませんでした。別の写真で試してください。', rate_limited: '少し時間をおいてから、もう一度試してください。', invalid_json: 'うまく読み取れませんでした。棚に近づいて撮り直してみてください。' }[e && e.code] || 'うまくいきませんでした。もう一度試してください。';
+    dlg.innerHTML = `<h2>代わりを選べませんでした</h2><p>${esc(msg)}</p><div class="btns"><button type="button" class="btn" data-close>閉じる</button></div>`;
+    dlg.onclick = ev => { if (ev.target.closest('[data-close]')) dlg.close(); };
+    return;
+  }
+  dlg.onclose = null;
+  const picks = (res && Array.isArray(res.picks) ? res.picks : []).filter(p => p && p.name).slice(0, 3);
+  const str = v => esc(String(v || '').slice(0, 200));
+  dlg.innerHTML = `<h2>${picks.length ? '棚の中の宝物' : '代わりが見つかりませんでした'}</h2>
+    ${res && res.seen ? `<p class="muted small" style="margin-top:0">${str(res.seen)}</p>` : ''}
+    ${picks.map((p, i) => `<div class="shelfpick ${i ? '' : 'best'}"><div class="eyebrow">${i ? `次点${i}` : 'いちばんのおすすめ'}</div>
+      <div class="nm">${str(p.name)}</div><div class="small">${p.price ? `💴 ${str(p.price)}` : ''}${p.where ? ` ・ 📍 ${str(p.where)}` : ''}</div>
+      ${p.why ? `<p class="small" style="margin:6px 0 0">${str(p.why)}</p>` : ''}${p.tip ? `<p class="muted small" style="margin:4px 0 0">🍷 ${str(p.tip)}</p>` : ''}
+      <button type="button" class="btn sm ${i ? 'plain' : ''}" data-pick="${i}" style="margin-top:8px">これにする</button></div>`).join('')}
+    <p class="note">写真から読み取った内容なので、名前や値段は棚の表示で確かめてください。</p>
+    <div class="btns"><button type="button" class="btn plain" data-close>閉じる</button></div>`;
+  dlg.onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if ('pick' in b.dataset) {
+      const p = picks[+b.dataset.pick];
+      weekState().wk.sub = { name: String(p.name).slice(0, 80), price: String(p.price || '').slice(0, 40), date: ymd(now()) };
+      save(); toast('代わりの1本としてメモしました'); dlg.close(); render();
+    } else if ('close' in b.dataset) dlg.close();
+  };
+}
+function shelfHandoff() {
+  // claude.ai 以外(ホーム画面のアプリ)では、依頼文をコピーして Claude アプリで写真と一緒に送ってもらう
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<h2>棚の写真から代わりを探す</h2>
+    <ol class="small" style="padding-left:1.2em;margin:0 0 8px"><li>下のボタンで依頼文をコピーして、Claude を開きます</li><li>依頼文を貼り付けて、ワイン棚の写真を添付して送ります</li></ol>
+    <p class="muted small" style="margin:0">今週の1本・好み・予算・料理が依頼文に入っています。</p>
+    <div class="btns"><button type="button" class="btn plain" data-close>やめる</button><a class="btn" href="https://claude.ai/new" target="_blank" rel="noopener" data-copy>コピーして Claude を開く</a></div>`;
+  dlg.onclose = null;
+  dlg.onclick = e => {
+    if (e.target.closest('[data-close]')) dlg.close();
+    else if (e.target.closest('[data-copy]')) {
+      navigator.clipboard.writeText(shelfPrompt(weekState(), false)).then(() => toast('依頼文をコピーしました。写真と一緒に送ってください')).catch(() => toast('コピーできませんでした'));
+      setTimeout(() => dlg.open && dlg.close(), 300);
+    }
+  };
+  dlg.showModal();
+}
+
 function altCard(r) {
   if (!r.alts.length) return '';
   return `<section class="card"><h2>ほかの候補</h2><div class="alts">${r.alts.map(a => `
@@ -897,6 +985,8 @@ const actions = {
         : next && next.id !== b.dataset.w ? `記録しました。見つかりやすい「${next.name}」に切り替えました` : '記録しました');
     }
   },
+  shelf: () => { if (shelfImages) $('#shelfFile').click(); else shelfHandoff(); return false; },
+  subclear: () => { delete weekState().wk.sub; },
   heropick: () => { $('#heroFile').click(); return false; },
   heroclear: () => { try { localStorage.removeItem(HERO_KEY); } catch (e) {} heroImg = DEFAULT_HERO; render(); return false; },
   export: () => { download('thursday-sommelier-data.json', JSON.stringify(S, null, 2), 'application/json'); return false; },
@@ -920,6 +1010,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('change', e => {
   const el = e.target;
+  if (el.id === 'shelfFile') { const f = el.files[0]; el.value = ''; if (f) shelfAsk(f); return; }
   if (el.id === 'heroFile') { if (el.files[0]) setHeroFromFile(el.files[0]); return; }
   if (el.id === 'importFile' && el.files[0]) {
     el.files[0].text().then(t => {
