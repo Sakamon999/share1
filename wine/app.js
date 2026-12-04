@@ -387,6 +387,70 @@ async function setHeroFromFile(file) {
   render();
 }
 
+// ───────── 宝探し ─────────
+// レア度: 手に入るルートが少ないほど、高いほど珍しい
+function rarity(w) {
+  const n = w.ch.length;
+  if (w.price >= 6000 || n <= 1) return ['秘宝', 'legend'];
+  if (n === 2) return ['レア', 'rare'];
+  if (n === 3) return ['アンコモン', 'uncommon'];
+  return ['コモン', 'common'];
+}
+const rarBadge = w => { const [l, k] = rarity(w); return `<span class="rar rar-${k}">◆ ${l}</span>`; };
+// 見つけた宝物 = 手配した・感想を記録した・いつものお店で見つけたワイン
+function discovered() {
+  const ids = new Set(S.notes.map(n => n.id));
+  Object.values(S.weeks).forEach(v => { if (v.status === 'bought' && v.id) ids.add(v.id); });
+  Object.values(S.stock || {}).forEach(m => Object.entries(m).forEach(([id, r]) => { if (r.ok) ids.add(id); }));
+  return new Set([...ids].filter(id => byId[id]));
+}
+const COUNTRIES = [...new Set(WINES.map(w => w.country))];
+const BADGES = [
+  ['first', '最初の宝物', '宝物を1本見つける', d => d.size >= 1],
+  ['hunter', '宝物ハンター', '宝物を5本見つける', d => d.size >= 5],
+  ['connoisseur', '目利き', '宝物を15本見つける', d => d.size >= 15],
+  ['colors', '4色制覇', '赤・白・泡・ロゼをすべて見つける', d => Object.keys(TYPES).every(t => [...d].some(id => byId[id].type === t))],
+  ['travel', '世界を旅する', '5つの国のワインを見つける', d => new Set([...d].map(id => byId[id].country)).size >= 5],
+  ['legend', '秘宝発見', 'レア度「秘宝」のワインを見つける', d => [...d].some(id => rarity(byId[id])[1] === 'legend')],
+  ['explorer', 'お店探検家', 'いつものお店で「あった」を3回記録する', () => Object.values(S.stock || {}).reduce((a, m) => a + Object.values(m).filter(r => r.ok).length, 0) >= 3],
+  ['writer', '記録の達人', '感想を5本記録する', () => S.notes.length >= 5],
+];
+const earned = (d = discovered()) => BADGES.filter(b => b[3](d)).map(b => b[0]);
+// 操作の前後を比べて、新しい宝物や称号をお祝いする
+function snapshot() { const d = discovered(); return { n: d.size, ids: d, badges: earned(d) }; }
+function celebrate(before) {
+  const d = discovered(), got = earned(d).filter(b => !before.badges.includes(b));
+  const fresh = [...d].filter(id => !before.ids.has(id));
+  if (got.length) setTimeout(() => toast(`🏅 称号「${BADGES.find(b => b[0] === got[0])[1]}」を獲得しました`), 2700);
+  if (fresh.length) setTimeout(() => toast(`💎 新しい宝物を発見!(${d.size}/${WINES.length})`), 50);
+}
+// 公開前の手がかり(月〜水で1日1つずつ開く)
+function clueCard(ws) {
+  const top = (rank(ws).list[0] || {}).w;
+  if (!top) return '';
+  const left = Math.ceil((ws.reveal - ws.t) / 864e5), open = Math.max(1, Math.min(3, 4 - left));
+  const clues = [['種類', `${TYPES[top.type]}ワイン`], ['産地', `${top.country}からやってくる`], ['ぶどう', `「${grapeKey(top)}」で造られている`]];
+  const names = ['月曜', '火曜', '水曜'];
+  return `<section class="card clues"><div class="eyebrow">宝の手がかり</div><h2>今週の宝物は…</h2>
+    <ol>${clues.map(([k, v], i) => i < open
+      ? `<li class="open"><span class="k">${k}</span>${esc(v)}</li>`
+      : `<li><span class="k">${k}</span><span class="muted">${names[i]}に解放 🔒</span></li>`).join('')}</ol>
+    <p class="muted small" style="margin:8px 0 0">週末の予定や天気を変えると、宝の中身が変わることがあります。</p></section>`;
+}
+function chestCard(ws) {
+  return `<section class="card chest">
+    <svg viewBox="0 0 120 96" class="chest-svg" aria-hidden="true">
+      <rect x="10" y="40" width="100" height="48" rx="6" fill="#7a4a24"/><rect x="10" y="40" width="100" height="10" fill="#5e3618"/>
+      <path d="M10 42 Q60 4 110 42 Z" fill="#8f5a2c"/><rect x="54" y="38" width="12" height="18" rx="2" fill="#d6b25e"/>
+      <rect x="10" y="40" width="100" height="4" fill="#d6b25e"/><rect x="26" y="44" width="6" height="44" fill="#d6b25e"/><rect x="88" y="44" width="6" height="44" fill="#d6b25e"/>
+    </svg>
+    <div class="eyebrow">${ws.day.getMonth() + 1}月${ws.day.getDate()}日 木曜の朝</div>
+    <h2>今週の宝物が届いています</h2>
+    <p class="muted">予算の中から、土曜までに手に入る1本を選びました。</p>
+    <div class="btns"><button class="btn" data-act="open">宝箱を開ける</button></div></section>`;
+}
+let justOpened = false;
+
 // ───────── 画面: 今週の1本 ─────────
 let tab = 'home';
 function render() {
@@ -419,11 +483,11 @@ function viewHome() {
     const ms = ws.reveal - ws.t, dH = Math.floor(ms / 36e5), days = Math.floor(dH / 24), hrs = dH % 24, mins = Math.floor(ms % 36e5 / 6e4);
     return `${sceneCard(ws)}<section class="card locked">
         <div class="big" aria-hidden="true">🍷</div>
-        <div class="eyebrow">次のおすすめ</div>
+        <div class="eyebrow">宝箱が届くまで</div>
         <div class="count">${days ? `${days}日 ` : ''}${hrs}時間 ${mins}分後</div>
         <p class="muted">${ws.day.getMonth() + 1}月${ws.day.getDate()}日(木)${st.hour}:00 に、土曜に手に入る1本をお届けします。<br>予算 ${yen(st.min)}〜${yen(st.max)}</p>
-        <div class="btns"><button class="btn ghost" data-act="peek">待ちきれないので先に見る</button></div>
-      </section>${reviewCard}${planCard(ws)}${triviaCard(ws)}`;
+        <div class="btns"><button class="btn ghost" data-act="peek">待ちきれないので宝箱を開ける</button></div>
+      </section>${clueCard(ws)}${reviewCard}${planCard(ws)}${triviaCard(ws)}`;
   }
 
   const r = pickFor(ws);
@@ -439,15 +503,19 @@ function viewHome() {
       <div class="btns"><button class="btn" data-act="go" data-v="settings">設定を開く</button>${ws.wk.skipped.length ? '<button class="btn ghost" data-act="unskip">外した候補を戻す</button>' : ''}</div></section>${planCard(ws)}`;
   }
 
+  if (!ws.wk.opened && ws.wk.status !== 'bought') return `${sceneCard(ws)}${wxLine}${chestCard(ws)}${reviewCard}${planCard(ws)}${triviaCard(ws)}`;
   const { w, why } = r.top, bought = ws.wk.status === 'bought';
   const pct = matchPct(r.top.s);
+  const unveil = justOpened ? 'unveil' : ''; justOpened = false;
+  const isNew = !discovered().has(w.id);
   const pair = w.foods.map(f => FOODS[f]).slice(0, 3).join('、');
   return `${sceneCard(ws)}${wxLine}
-  <section class="card hero">
+  <section class="card hero ${unveil}">
     <div class="hero-head">
       ${bottle(w.type)}
       <div>
-        <div class="eyebrow">${ws.day.getMonth() + 1}月${ws.day.getDate()}日の週の1本</div>
+        <div class="eyebrow">${ws.day.getMonth() + 1}月${ws.day.getDate()}日の週の宝物</div>
+        <div class="rar-line">${rarBadge(w)}${isNew ? '<span class="newmark">未発見</span>' : '<span class="muted small">発見済み</span>'}</div>
         <h2>${esc(w.name)}</h2>
         <div class="meta">${esc(w.producer)}<br>${esc(w.country)}・${esc(w.region)}</div>
         <div class="meta"><span class="badge">${TYPES[w.type]}</span> ${esc(w.grape)}</div>
@@ -546,9 +614,25 @@ function triviaCard(ws) {
 }
 
 // ───────── 画面: ノート ─────────
+function collectionCard() {
+  const d = discovered(), got = earned(d);
+  const countries = new Set([...d].map(id => byId[id].country));
+  const pct = Math.round(d.size / WINES.length * 100);
+  const order = [...WINES].sort((a, b) => ['red', 'white', 'sparkling', 'rose'].indexOf(a.type) - ['red', 'white', 'sparkling', 'rose'].indexOf(b.type) || a.price - b.price);
+  return `<section class="card"><div class="eyebrow">宝物コレクション</div><h2>${d.size} / ${WINES.length} 本を発見</h2>
+    <div class="progress" role="img" aria-label="${pct}%"><i style="width:${pct}%"></i></div>
+    <div class="tiles">${order.map(w => d.has(w.id)
+      ? `<div class="tile found ${rarity(w)[1]}" title="${esc(w.name)}"><span class="dot ${w.type}"></span><span>${esc(w.name.split(' ')[0])}</span></div>`
+      : `<div class="tile" title="未発見の${TYPES[w.type]}ワイン"><span class="dot ${w.type}" style="opacity:.35"></span><span class="muted">？</span></div>`).join('')}</div>
+    <h3 class="sub">旅した国 ${countries.size} / ${COUNTRIES.length}</h3>
+    <div class="chips">${COUNTRIES.map(c => `<span class="chip static ${countries.has(c) ? 'on' : ''}">${esc(c)}</span>`).join('')}</div>
+    <h3 class="sub">称号 ${got.length} / ${BADGES.length}</h3>
+    <div class="badges">${BADGES.map(([k, name, how]) => `<div class="badge2 ${got.includes(k) ? 'got' : ''}"><b>${got.includes(k) ? '🏅' : '🔒'} ${name}</b><span>${how}</span></div>`).join('')}</div>
+    <p class="muted small" style="margin:10px 0 0">「買えた・注文した」「感想の記録」「いつものお店であった」で宝物を発見したことになります。</p></section>`;
+}
 function viewNotes() {
   const N = S.notes;
-  if (!N.length) return `<section class="card"><h2>テイスティングノート</h2><p class="muted">まだ記録がありません。飲んだワインに★をつけると、好みを学習して次の提案に活かします。</p>
+  if (!N.length) return `${collectionCard()}<section class="card"><h2>テイスティングノート</h2><p class="muted">まだ記録がありません。飲んだワインに★をつけると、好みを学習して次の提案に活かします。</p>
     <div class="btns"><button class="btn ghost" data-act="go" data-v="book">図鑑から記録する</button></div></section>`;
   const ws = N.map(n => byId[n.id]).filter(Boolean);
   const avg = (N.reduce((a, n) => a + n.rating, 0) / N.length).toFixed(1);
@@ -557,7 +641,7 @@ function viewNotes() {
   const mix = Object.keys(TYPES).filter(k => cnt[k]).map(k => `<i class="${k}" style="width:${cnt[k] / ws.length * 100}%" title="${TYPES[k]} ${cnt[k]}本"></i>`).join('');
   const liked = {}; N.forEach(n => { const w = byId[n.id]; if (w && n.rating >= 4) liked[grapeKey(w)] = (liked[grapeKey(w)] || 0) + 1; });
   const topG = Object.entries(liked).sort((a, b) => b[1] - a[1])[0];
-  return `<section class="card"><h2>これまでの記録</h2>
+  return `${collectionCard()}<section class="card"><h2>これまでの記録</h2>
     <div class="stats"><div class="stat"><b>${N.length}</b><span>本</span></div><div class="stat"><b>★${avg}</b><span>平均評価</span></div><div class="stat"><b>${yen(spend)}</b><span>合計(参考価格)</span></div></div>
     <div class="mix" role="img" aria-label="タイプの内訳">${mix}</div>
     <p class="muted small" style="margin:8px 0 0">${Object.keys(TYPES).filter(k => cnt[k]).map(k => `<span class="dot ${k}"></span>${TYPES[k]} ${cnt[k]}本`).join(' ')}${topG ? `<br>高評価が多い品種: <b>${esc(topG[0])}</b>` : ''}</p>
@@ -572,7 +656,7 @@ function viewNotes() {
 // ───────── 画面: 図鑑 ─────────
 let bookFilter = 'all', bookBudget = false;
 function viewBook() {
-  const ws = weekState(), live = liveChannels(ws), st = S.settings;
+  const ws = weekState(), live = liveChannels(ws), st = S.settings, found = discovered();
   let list = WINES.filter(w => bookFilter === 'all' ? true : bookFilter === 'fav' ? S.fav.includes(w.id) : w.type === bookFilter);
   if (bookBudget) list = list.filter(w => w.price >= st.min && w.price <= st.max);
   list = [...list].sort((a, b) => a.price - b.price);
@@ -584,6 +668,7 @@ function viewBook() {
       const ok = routesFor(w, live), ng = S.ng.includes(w.id), r = lastRating(w.id);
       return `<div class="row" ${ng ? 'style="opacity:.5"' : ''}><div class="grow">
         <div class="nm"><span class="dot ${w.type}"></span>${esc(w.name)}</div>
+        <div class="small">${rarBadge(w)} ${found.has(w.id) ? '<span class="status-ok">💎 発見済み</span>' : ''}</div>
         <div class="muted small">${esc(w.producer)}・${esc(w.country)}・${esc(w.grape)}</div>
         <div class="small">${yen(w.price)}前後 ・ ${ok.length ? ok.map(c => CHANNELS[c].ico).join('') + ' 土曜に入手可' : '<span class="muted">あなたの買い方では入手ルートなし</span>'}${r ? ` ・ <span class="stars">${'★'.repeat(r)}</span>` : ''}</div>
         ${foundAt(w.id).length ? `<div class="small status-ok">🏬 ${foundAt(w.id).map(x => esc(x.name)).join('、')}にあった</div>` : ''}</div>
@@ -684,8 +769,9 @@ function openNote(id, week) {
     else if ('close' in b.dataset) dlg.close();
     else if ('save' in b.dataset) {
       if (!rating) { toast('★の数を選んでください'); return; }
+      const before = snapshot();
       S.notes.unshift({ id, date: ymd(now()), rating, memo: $('textarea', dlg).value.trim().slice(0, 200), week: week || null });
-      save(); dlg.close(); toast(rating >= 4 ? '記録しました。似たタイプを優先します' : rating <= 2 ? '記録しました。このタイプは控えめにします' : '記録しました'); render();
+      celebrate(before); save(); dlg.close(); toast(rating >= 4 ? '記録しました。似たタイプを優先します' : rating <= 2 ? '記録しました。このタイプは控えめにします' : '記録しました'); render();
     }
   };
   dlg.showModal();
@@ -739,7 +825,8 @@ const actions = {
   go: v => { tab = v; window.scrollTo(0, 0); },
   food: v => { toggle(S.plan.food, v); delete weekState().wk.chosen; },
   occasion: v => { S.plan.occasion = v; delete weekState().wk.chosen; },
-  peek: () => { weekState().wk.peek = true; },
+  peek: () => { const wk = weekState().wk; wk.peek = true; wk.opened = true; justOpened = true; },
+  open: () => { weekState().wk.opened = true; justOpened = true; window.scrollTo({ top: 0, behavior: 'smooth' }); },
   fav: v => toggle(S.fav, v),
   ng: v => { toggle(S.ng, v); toast(S.ng.includes(v) ? '今後おすすめに出しません' : 'おすすめ対象に戻しました'); },
   skip: v => { const wk = weekState().wk; wk.skipped.push(v); delete wk.chosen; toast('別の1本を選びました'); },
@@ -822,7 +909,9 @@ document.addEventListener('click', async e => {
   if (tb) { tab = tb.dataset.tab; render(); window.scrollTo(0, 0); return; }
   const b = e.target.closest('[data-act]');
   if (!b || b.closest('dialog')) return;
+  const before = snapshot();
   const res = await actions[b.dataset.act](b.dataset.v, b);
+  celebrate(before);
   if (res === false) return;
   save(); render();
 });
