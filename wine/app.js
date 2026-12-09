@@ -34,6 +34,7 @@ const defaults = () => ({
     min: 1000, max: 3000, channels: ['super', 'shop', 'online'],
     types: { red: 2, white: 2, sparkling: 1, rose: 1 },
     taste: { body: 3, sweet: 2, acid: 3, tannin: 3 },
+    fx: true, // 紙吹雪やポイント表示などの演出
     adventure: 1, city: 'tokyo', lat: null, lon: null,
     hour: 7, cutoff: 12, sure: false,
   },
@@ -472,42 +473,168 @@ const BADGES = [
   ['legend', '秘宝発見', 'レア度「秘宝」のワインを見つける', d => [...d].some(id => rarity(byId[id])[1] === 'legend')],
   ['explorer', 'お店探検家', 'いつものお店で「あった」を3回記録する', () => Object.values(S.stock || {}).reduce((a, m) => a + Object.values(m).filter(r => r.ok).length, 0) >= 3],
   ['writer', '記録の達人', '感想を5本記録する', () => S.notes.length >= 5],
+  ['detective', '名探偵', '手がかりからの推理を3回的中させる', () => Object.values(S.weeks).filter(v => v.guess && v.guess.ok).length >= 3],
 ];
 const earned = (d = discovered()) => BADGES.filter(b => b[3](d)).map(b => b[0]);
 // 操作の前後を比べて、新しい宝物や称号をお祝いする
-function snapshot() { const d = discovered(); return { n: d.size, ids: d, badges: earned(d) }; }
+function snapshot() { const d = discovered(); return { n: d.size, ids: d, badges: earned(d), xp: xpTotal(d) }; }
 function celebrate(before) {
   const d = discovered(), got = earned(d).filter(b => !before.badges.includes(b));
   const fresh = [...d].filter(id => !before.ids.has(id));
+  const xp = xpTotal(d), gain = xp - before.xp, lvBefore = levelOf(before.xp), lvNow = levelOf(xp);
+  if (gain > 0) setTimeout(() => xpPop(gain), 120);
+  if (lvNow.lv > lvBefore.lv) setTimeout(() => levelUp(lvNow), 900);
   if (got.length) setTimeout(() => toast(`🏅 称号「${BADGES.find(b => b[0] === got[0])[1]}」を獲得しました`), 2700);
   if (fresh.length) setTimeout(() => toast(`💎 新しい宝物を発見!(${d.size}/${WINES.length})`), 50);
+}
+
+// ───────── ソムリエランク ─────────
+// ポイントは記録から毎回計算する(端末をまたいでも同じになり、過去の記録にもさかのぼって付く)
+// 「たくさん飲む」ことではなく、発見する・味わう・記録することにポイントを付ける
+const RAR_BONUS = { common: 0, uncommon: 10, rare: 30, legend: 80 };
+const XP_RULES = [
+  ['🎁', '宝箱を開ける', '+10'], ['🛒', '「買えた・注文した」', '+30'], ['✎', '感想を記録する', '+20'],
+  ['💎', '新しい宝物を発見', '+50(レア +30、秘宝 +80)'], ['🔍', '推理が的中', '+30〜50'], ['📷', '棚で見つけたワインを記録', '+15'],
+  ['🏬', 'いつものお店で「あった」', '+5'], ['🏅', '称号を獲得', '+50'],
+];
+const LEVELS = [[0, '見習い'], [100, 'ワイン好き'], [300, 'テイスター'], [600, 'コミ・ソムリエ'], [1000, 'ソムリエ'],
+  [1600, 'シニア・ソムリエ'], [2400, 'シェフ・ソムリエ'], [3500, 'マスター・ソムリエ'], [5000, '伝説のソムリエ']];
+function xpTotal(d = discovered()) {
+  let x = 0;
+  for (const v of Object.values(S.weeks)) {
+    if (v.opened) x += 10;
+    if (v.status === 'bought' || v.status === 'done') x += 30;
+    if (v.guess && v.guess.ok) x += v.guess.pts || 30;
+  }
+  x += S.notes.length * 20;
+  for (const id of d) x += 50 + RAR_BONUS[rarity(byId[id])[1]];
+  x += (S.finds || []).length * 15;
+  x += Object.values(S.stock || {}).reduce((a, m) => a + Object.values(m).filter(r => r.ok).length, 0) * 5;
+  x += earned(d).length * 50;
+  return x;
+}
+function levelOf(x) {
+  let i = 0; while (i + 1 < LEVELS.length && x >= LEVELS[i + 1][0]) i++;
+  const [base, name] = LEVELS[i], nx = LEVELS[i + 1];
+  return { lv: i + 1, name, xp: x, next: nx ? nx[0] : null, nextName: nx ? nx[1] : null, pct: nx ? Math.round((x - base) / (nx[0] - base) * 100) : 100 };
+}
+function rankPill() {
+  const L = levelOf(xpTotal());
+  const el = $('#rank'); if (!el) return;
+  el.innerHTML = `<span class="lv">Lv.${L.lv}</span><span class="nm">${L.name}</span><i style="--p:${L.pct}%"></i>`;
+  el.setAttribute('aria-label', `ソムリエランク Lv.${L.lv} ${L.name}。コレクションを開く`);
+}
+function rankCard() {
+  const L = levelOf(xpTotal());
+  return `<section class="card rankcard"><div class="eyebrow">ソムリエランク</div>
+    <div class="rankhead"><div class="lvbig">Lv.${L.lv}</div><div><h2>${L.name}</h2><div class="muted small">${L.xp.toLocaleString()} pt${L.next ? ` ・ あと ${(L.next - L.xp).toLocaleString()} pt で「${L.nextName}」` : ' ・ 最高ランクです'}</div></div></div>
+    <div class="progress" role="img" aria-label="次のランクまで${L.pct}%"><i style="width:${L.pct}%"></i></div>
+    <details class="howxp"><summary>ポイントのもらい方</summary><ul>${XP_RULES.map(([i, t, p]) => `<li><span aria-hidden="true">${i}</span>${t}<b>${p}</b></li>`).join('')}</ul></details></section>`;
+}
+const fxOn = () => S.settings.fx !== false;
+function xpPop(n) {
+  if (!fxOn()) return;
+  const host = $('#rank'), r = host && host.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'xppop'; el.textContent = `+${n} pt`;
+  if (r && r.width) { el.style.left = `${r.left + r.width / 2}px`; el.style.top = `${r.bottom + 4}px`; }
+  document.body.append(el); setTimeout(() => el.remove(), 1600);
+}
+function confetti(n = 36) {
+  if (!fxOn() || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true');
+  const colors = ['#d6b25e', '#7b1e3a', '#f3e9e6', '#c98aa0', '#e8c76f'];
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('i');
+    p.style.cssText = `left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-delay:${Math.random() * .4}s;animation-duration:${1.6 + Math.random() * 1.2}s;--dx:${(Math.random() - .5) * 120}px;--rot:${Math.random() * 720 - 360}deg`;
+    box.append(p);
+  }
+  document.body.append(box); setTimeout(() => box.remove(), 3400);
+}
+function levelUp(L) {
+  if (!fxOn()) { toast(`🎉 ランクアップ! Lv.${L.lv}「${L.name}」になりました`); return; }
+  const el = document.createElement('div');
+  el.className = 'lvup'; el.setAttribute('role', 'status');
+  el.innerHTML = `<div class="lvup-card"><div class="eyebrow">RANK UP</div><div class="lvbig">Lv.${L.lv}</div><h2>${L.name}</h2>
+    <p class="muted small">${L.next ? `次は「${L.nextName}」まで ${(L.next - L.xp).toLocaleString()} pt` : '最高ランクに到達しました'}</p><p class="muted small">タップで閉じる</p></div>`;
+  const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 300); };
+  el.onclick = close; setTimeout(close, 4200);
+  document.body.append(el); confetti(48);
+}
+
+// ───────── 推理(手がかりから、ぶどう品種を当てる) ─────────
+const clueOpen = ws => Math.max(1, Math.min(3, 4 - Math.ceil((ws.reveal - ws.t) / 864e5)));
+function guessOptions(ws, top) {
+  const ans = grapeKey(top);
+  let pool = [...new Set(WINES.filter(w => w.type === top.type).map(grapeKey))].filter(g => g !== ans);
+  if (pool.length < 2) pool = [...new Set([...pool, ...WINES.map(grapeKey)])].filter(g => g !== ans);
+  const wrong = pool.sort((a, b) => hash(ws.key + a) - hash(ws.key + b)).slice(0, 2);
+  return [ans, ...wrong].sort((a, b) => hash(ws.key + 'o' + a) - hash(ws.key + 'o' + b));
+}
+// 宝箱を開けたときに答え合わせ
+function settleGuess(ws, w) {
+  const g = ws.wk.guess;
+  if (g && g.ok === undefined && w) { g.ok = g.g === grapeKey(w); g.ans = grapeKey(w); }
 }
 // 公開前の手がかり(月〜水で1日1つずつ開く)
 function clueCard(ws) {
   const top = (rank(ws).list[0] || {}).w;
   if (!top) return '';
-  const left = Math.ceil((ws.reveal - ws.t) / 864e5), open = Math.max(1, Math.min(3, 4 - left));
+  const open = clueOpen(ws);
   const clues = [['種類', `${TYPES[top.type]}ワイン`], ['産地', `${top.country}からやってくる`], ['ぶどう', `「${grapeKey(top)}」で造られている`]];
   const names = ['月曜', '火曜', '水曜'];
   return `<section class="card clues"><div class="eyebrow">宝の手がかり</div><h2>今週の宝物は…</h2>
     <ol>${clues.map(([k, v], i) => i < open
       ? `<li class="open"><span class="k">${k}</span>${esc(v)}</li>`
       : `<li><span class="k">${k}</span><span class="muted">${names[i]}に解放 🔒</span></li>`).join('')}</ol>
+    ${quizBlock(ws, top, open)}
     <p class="muted small" style="margin:8px 0 0">週末の予定や天気を変えると、宝の中身が変わることがあります。</p></section>`;
 }
-function chestCard(ws) {
-  return `<section class="card chest">
+function quizBlock(ws, top, open) {
+  const g = ws.wk.guess;
+  if (g) {
+    const hint = open >= 3 ? (g.g === grapeKey(top) ? '🎯 水曜の手がかりと一致!' : '🤔 水曜の手がかりとは違うようです…') : '';
+    return `<div class="quiz done"><div>🔍 あなたの推理: <b>${esc(g.g)}</b> <span class="muted small">(的中で +${g.pts} pt)</span></div>
+      <div class="muted small">${hint} 木曜に宝箱を開けると答え合わせ</div></div>`;
+  }
+  if (open >= 3) return '<p class="muted small" style="margin:10px 0 0">🔍 推理の受付は火曜まででした。来週は月曜に挑戦してみてください。</p>';
+  const pts = open === 1 ? 50 : 30;
+  return `<div class="quiz"><div class="q">🔍 推理: 今週の宝物のぶどうは?<span class="pts">的中で +${pts} pt${open === 1 ? '(火曜は +30)' : ''}</span></div>
+    <div class="chips">${guessOptions(ws, top).map(o => `<button class="chip" data-act="guess" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`;
+}
+// 宝箱の見た目は中身のレア度で変わる(木 / 銀 / 金)
+const CHESTS = {
+  wood: { body: '#7a4a24', lid: '#8f5a2c', band: '#5e3618', trim: '#d6b25e', title: '今週の宝物が届いています', line: '予算の中から、土曜までに手に入る1本を選びました。' },
+  silver: { body: '#6f7c8c', lid: '#8d9aab', band: '#56616e', trim: '#eef3f8', title: '銀の宝箱が届いています', line: 'レアな宝物の予感…。土曜までに手に入る1本です。' },
+  gold: { body: '#b0812a', lid: '#d1a03c', band: '#8a611a', trim: '#fff1b8', title: '金の宝箱が届いています!', line: 'めったに出ない「秘宝」の予感…!' },
+};
+const chestKind = w => ({ rare: 'silver', legend: 'gold' })[rarity(w)[1]] || 'wood';
+function chestCard(ws, w) {
+  const k = w ? chestKind(w) : 'wood', c = CHESTS[k];
+  const stars = k === 'wood' ? '' : [[14, 22], [104, 18], [96, 60], [20, 66], [60, 10]].map(([x, y], i) => `<path class="spark" style="animation-delay:${i * .35}s" d="M${x} ${y - 5}l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z" fill="${c.trim}"/>`).join('');
+  return `<section class="card chest chest-${k}">
     <svg viewBox="0 0 120 96" class="chest-svg" aria-hidden="true">
-      <rect x="10" y="40" width="100" height="48" rx="6" fill="#7a4a24"/><rect x="10" y="40" width="100" height="10" fill="#5e3618"/>
-      <path d="M10 42 Q60 4 110 42 Z" fill="#8f5a2c"/><rect x="54" y="38" width="12" height="18" rx="2" fill="#d6b25e"/>
-      <rect x="10" y="40" width="100" height="4" fill="#d6b25e"/><rect x="26" y="44" width="6" height="44" fill="#d6b25e"/><rect x="88" y="44" width="6" height="44" fill="#d6b25e"/>
+      <rect x="10" y="40" width="100" height="48" rx="6" fill="${c.body}"/><rect x="10" y="40" width="100" height="10" fill="${c.band}"/>
+      <path d="M10 42 Q60 4 110 42 Z" fill="${c.lid}"/><rect x="54" y="38" width="12" height="18" rx="2" fill="${c.trim}"/>
+      <rect x="10" y="40" width="100" height="4" fill="${c.trim}"/><rect x="26" y="44" width="6" height="44" fill="${c.trim}"/><rect x="88" y="44" width="6" height="44" fill="${c.trim}"/>${stars}
     </svg>
     <div class="eyebrow">${ws.day.getMonth() + 1}月${ws.day.getDate()}日 木曜の朝</div>
-    <h2>今週の宝物が届いています</h2>
-    <p class="muted">予算の中から、土曜までに手に入る1本を選びました。</p>
+    <h2>${c.title}</h2>
+    <p class="muted">${c.line}</p>
+    ${ws.wk.guess ? `<p class="small" style="margin:0 0 4px">🔍 あなたの推理「${esc(ws.wk.guess.g)}」の答え合わせも、開けたときに。</p>` : ''}
     <div class="btns"><button class="btn" data-act="open">宝箱を開ける</button></div></section>`;
 }
 let justOpened = false;
+function openChest(ws) {
+  const top = (pickFor(ws).top || {}).w;
+  settleGuess(ws, top);
+  if (!top) return;
+  const k = chestKind(top);
+  if (k !== 'wood') setTimeout(() => confetti(k === 'gold' ? 70 : 36), 350);
+  const g = ws.wk.guess;
+  if (g && g.ok) setTimeout(() => toast(`🎯 推理的中!ぶどうは「${g.ans}」でした`), 1400);
+  else if (g) setTimeout(() => toast(`答えは「${g.ans}」でした。来週また挑戦!`), 1400);
+}
 
 // ───────── 画面: 今週の1本 ─────────
 let tab = 'home';
@@ -518,6 +645,7 @@ function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   document.body.classList.toggle('on-home', tab === 'home');
   view.innerHTML = ({ home: viewHome, notes: viewNotes, book: viewBook, settings: viewSettings })[tab]();
+  rankPill();
 }
 
 function planCard(ws) {
@@ -561,7 +689,7 @@ function viewHome() {
       <div class="btns"><button class="btn" data-act="go" data-v="settings">設定を開く</button>${ws.wk.skipped.length ? '<button class="btn ghost" data-act="unskip">外した候補を戻す</button>' : ''}</div></section>${planCard(ws)}`;
   }
 
-  if (!ws.wk.opened && ws.wk.status !== 'bought') return `${sceneCard(ws)}${wxLine}${chestCard(ws)}${reviewCard}${planCard(ws)}${triviaCard(ws)}`;
+  if (!ws.wk.opened && ws.wk.status !== 'bought') return `${sceneCard(ws)}${wxLine}${chestCard(ws, r.top.w)}${reviewCard}${planCard(ws)}${triviaCard(ws)}`;
   const { w, why } = r.top, bought = ws.wk.status === 'bought';
   const pct = matchPct(r.top.s);
   const unveil = justOpened ? 'unveil' : ''; justOpened = false;
@@ -573,7 +701,7 @@ function viewHome() {
       ${bottle(w.type)}
       <div>
         <div class="eyebrow">${ws.day.getMonth() + 1}月${ws.day.getDate()}日の週の宝物</div>
-        <div class="rar-line">${rarBadge(w)}${isNew ? '<span class="newmark">未発見</span>' : '<span class="muted small">発見済み</span>'}</div>
+        <div class="rar-line">${rarBadge(w)}${isNew ? '<span class="newmark">未発見</span>' : '<span class="muted small">発見済み</span>'}${guessLine(ws)}</div>
         <h2>${esc(w.name)}</h2>
         <div class="meta">${esc(w.producer)}<br>${esc(w.country)}・${esc(w.region)}</div>
         <div class="meta"><span class="badge">${TYPES[w.type]}</span> ${esc(w.grape)}</div>
@@ -605,6 +733,11 @@ function viewHome() {
   ${reviewCard}${planCard(ws)}${triviaCard(ws)}`;
 }
 
+function guessLine(ws) {
+  const g = ws.wk.guess;
+  if (!g || g.ok === undefined) return '';
+  return g.ok ? `<span class="guess ok">🎯 推理的中 +${g.pts} pt</span>` : `<span class="guess">推理「${esc(g.g)}」は惜しくもハズレ</span>`;
+}
 function getCard(ws, r) {
   const { w, routes } = r.top, L = links(w), st = S.settings;
   if (ws.wk.status === 'bought') {
@@ -715,12 +848,13 @@ async function shelfAsk(file) {
     if ('pick' in b.dataset) {
       const p = picks[+b.dataset.pick], ws2 = weekState(), top = pickFor(ws2).top;
       b.disabled = true;
+      const before = snapshot();
       shrinkPhoto(file, p.box).catch(() => shrinkPhoto(file)).catch(() => null).then(img => {
         const old = (S.finds || []).find(x => x.week === ws2.key && x.id === (ws2.wk.sub || {}).find);
         if (old) { S.finds = S.finds.filter(x => x !== old); photoDel(old.id); }
         const f = addFind({ ...p, week: ws2.key, orig: top ? top.w.id : null }, img);
         ws2.wk.sub = { name: f.name, price: f.price, date: f.date, find: f.id };
-        save(); toast('代わりの1本として、写真つきで図鑑に残しました'); dlg.close(); render();
+        save(); toast('代わりの1本として、写真つきで図鑑に残しました'); dlg.close(); render(); celebrate(before);
       });
     } else if ('close' in b.dataset) dlg.close();
   };
@@ -784,7 +918,7 @@ function collectionCard() {
 }
 function viewNotes() {
   const N = S.notes;
-  if (!N.length) return `${collectionCard()}<section class="card"><h2>テイスティングノート</h2><p class="muted">まだ記録がありません。飲んだワインに★をつけると、好みを学習して次の提案に活かします。</p>
+  if (!N.length) return `${rankCard()}${collectionCard()}<section class="card"><h2>テイスティングノート</h2><p class="muted">まだ記録がありません。飲んだワインに★をつけると、好みを学習して次の提案に活かします。</p>
     <div class="btns"><button class="btn ghost" data-act="go" data-v="book">図鑑から記録する</button></div></section>`;
   const ws = N.map(n => byId[n.id]).filter(Boolean);
   const avg = (N.reduce((a, n) => a + n.rating, 0) / N.length).toFixed(1);
@@ -793,7 +927,7 @@ function viewNotes() {
   const mix = Object.keys(TYPES).filter(k => cnt[k]).map(k => `<i class="${k}" style="width:${cnt[k] / ws.length * 100}%" title="${TYPES[k]} ${cnt[k]}本"></i>`).join('');
   const liked = {}; N.forEach(n => { const w = byId[n.id]; if (w && n.rating >= 4) liked[grapeKey(w)] = (liked[grapeKey(w)] || 0) + 1; });
   const topG = Object.entries(liked).sort((a, b) => b[1] - a[1])[0];
-  return `${collectionCard()}<section class="card"><h2>これまでの記録</h2>
+  return `${rankCard()}${collectionCard()}<section class="card"><h2>これまでの記録</h2>
     <div class="stats"><div class="stat"><b>${N.length}</b><span>本</span></div><div class="stat"><b>★${avg}</b><span>平均評価</span></div><div class="stat"><b>${yen(spend)}</b><span>合計(参考価格)</span></div></div>
     <div class="mix" role="img" aria-label="タイプの内訳">${mix}</div>
     <p class="muted small" style="margin:8px 0 0">${Object.keys(TYPES).filter(k => cnt[k]).map(k => `<span class="dot ${k}"></span>${TYPES[k]} ${cnt[k]}本`).join(' ')}${topG ? `<br>高評価が多い品種: <b>${esc(topG[0])}</b>` : ''}</p>
@@ -950,6 +1084,11 @@ function viewSettings() {
       ${heroImg && heroImg !== DEFAULT_HERO ? '<button class="btn plain" data-act="heroclear">写真を外す</button>' : ''}</div>
     <input type="file" id="heroFile" accept="image/*" hidden></section>
 
+  <section class="card"><h2>演出</h2>
+    <p class="muted small" style="margin-top:0">ポイント獲得の表示、ランクアップや宝箱を開けたときの紙吹雪です。</p>
+    <div class="btns"><button class="btn ${fxOn() ? '' : 'plain'}" data-act="fx" aria-pressed="${fxOn()}">${fxOn() ? '演出はオンです' : '演出はオフです'}</button></div>
+    <p class="note">オフにしても、ランクやポイントは今まで通り貯まります。</p></section>
+
   <section class="card"><h2>データ</h2>
     <p class="muted small" style="margin-top:0">${EMBED ? '設定と記録はあなたの Claude アカウントに保存され、スマホとPCで共通です(保存できないときはこの端末のブラウザに残ります)。' : '設定と記録はこの端末のブラウザにだけ保存されます。'}</p>
     <div class="btns"><button class="btn plain" data-act="export">書き出す</button><button class="btn plain" data-act="import">読み込む</button><button class="btn plain" data-act="reset">すべて消去</button></div>
@@ -1042,8 +1181,15 @@ const actions = {
   go: v => { tab = v; window.scrollTo(0, 0); },
   food: v => { toggle(S.plan.food, v); delete weekState().wk.chosen; },
   occasion: v => { S.plan.occasion = v; delete weekState().wk.chosen; },
-  peek: () => { const wk = weekState().wk; wk.peek = true; wk.opened = true; justOpened = true; },
-  open: () => { weekState().wk.opened = true; justOpened = true; window.scrollTo({ top: 0, behavior: 'smooth' }); },
+  peek: () => { const ws = weekState(); ws.wk.peek = true; ws.wk.opened = true; justOpened = true; openChest(ws); },
+  open: () => { const ws = weekState(); ws.wk.opened = true; justOpened = true; openChest(ws); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+  guess: v => {
+    const ws = weekState();
+    if (ws.revealed || ws.wk.guess || clueOpen(ws) >= 3) return false;
+    ws.wk.guess = { g: String(v).slice(0, 40), pts: clueOpen(ws) === 1 ? 50 : 30 };
+    toast('推理を記録しました。木曜の宝箱で答え合わせ!');
+  },
+  fx: () => { S.settings.fx = !fxOn(); },
   fav: v => toggle(S.fav, v),
   ng: v => { toggle(S.ng, v); toast(S.ng.includes(v) ? '今後おすすめに出しません' : 'おすすめ対象に戻しました'); },
   skip: v => { const wk = weekState().wk; wk.skipped.push(v); delete wk.chosen; toast('別の1本を選びました'); },
