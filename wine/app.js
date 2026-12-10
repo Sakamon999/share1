@@ -518,17 +518,68 @@ function levelOf(x) {
   const [base, name] = LEVELS[i], nx = LEVELS[i + 1];
   return { lv: i + 1, name, xp: x, next: nx ? nx[0] : null, nextName: nx ? nx[1] : null, pct: nx ? Math.round((x - base) / (nx[0] - base) * 100) : 100 };
 }
+// ───────── 相棒キャラ「ヴィノ」 ─────────
+// ぶどうのソムリエ見習い。青いぶどうから熟していき、ランクが上がるたびに持ち物が増える
+const MASCOT = 'ヴィノ';
+const EVOLVE = ['青いぶどうの見習い', 'ぶどうが色づき始めた', 'まっ赤に熟して、ワイングラスを手に入れた', '蝶ネクタイを締めた', '銀のタートヴァンを授かった',
+  'ソムリエエプロンを身につけた', 'タートヴァンが金色に輝いた', 'マントをまとった', '王冠を戴いた'];
+function mascot(lv, size = 64, cls = '') {
+  const gold = '#e1b84f', ink = '#1d0f17';
+  const [skin, edge] = lv === 1 ? ['#a8c96a', '#6f9440'] : lv === 2 ? ['#b0567f', '#7e3658'] : ['#6d2b63', '#4e1d47'];
+  const p = [];
+  if (lv >= 9) p.push(`<circle cx="50" cy="56" r="47" fill="${gold}" opacity=".22"/>`,
+    ...[0, 45, 90, 135, 180, 225, 270, 315].map(a => `<rect x="49" y="2" width="2" height="9" rx="1" fill="${gold}" opacity=".7" transform="rotate(${a} 50 56)"/>`));
+  if (lv >= 8) p.push('<path d="M26 50 Q50 40 74 50 L86 94 Q50 100 14 94 Z" fill="#7b1e3a"/><path d="M30 50 Q50 44 70 50 L72 56 Q50 50 28 56 Z" fill="#a8324f"/>');
+  // 茎と葉(レベル1は小さな芽)
+  p.push('<path d="M50 26 Q49 19 52 13" stroke="#6b4a2b" stroke-width="3" fill="none" stroke-linecap="round"/>');
+  p.push(lv === 1 ? '<path d="M52 16 Q60 10 64 15 Q58 20 52 16 Z" fill="#6fae57"/>'
+    : `<path d="M52 15 Q66 4 74 14 Q64 24 52 15 Z" fill="#5c9a4a"/><path d="M53 15 Q63 12 70 13" stroke="#3f7333" stroke-width="1" fill="none"/>`);
+  if (lv >= 9) p.push(`<path d="M34 24 L36 10 L43 18 L50 7 L57 18 L64 10 L66 24 Z" fill="${gold}" stroke="#b08a2e" stroke-width="1"/><circle cx="50" cy="16" r="2" fill="#c0304f"/>`);
+  // からだ(ぶどうの粒)
+  p.push(`<ellipse cx="40" cy="89" rx="7" ry="3.5" fill="${edge}"/><ellipse cx="60" cy="89" rx="7" ry="3.5" fill="${edge}"/>`);
+  p.push(`<circle cx="50" cy="56" r="32" fill="${skin}"/><circle cx="50" cy="56" r="32" fill="none" stroke="${edge}" stroke-width="1.5"/>`);
+  p.push('<ellipse cx="39" cy="40" rx="9" ry="6" fill="#fff" opacity=".22" transform="rotate(-25 39 40)"/>');
+  if (lv >= 6) p.push(`<path d="M31 74 L69 74 L71 85 Q50 93 29 85 Z" fill="#2a1a1f"/><path d="M31 74 L22 66 M69 74 L78 66" stroke="#2a1a1f" stroke-width="1.6"/>${lv >= 7 ? `<circle cx="50" cy="87" r="2.4" fill="${gold}"/>` : ''}`);
+  // 顔
+  p.push(`<ellipse cx="40" cy="51" rx="3.4" ry="4.4" fill="${ink}"/><ellipse cx="60" cy="51" rx="3.4" ry="4.4" fill="${ink}"/>`,
+    '<circle cx="41.3" cy="49.3" r="1.3" fill="#fff"/><circle cx="61.3" cy="49.3" r="1.3" fill="#fff"/>',
+    `<path d="M44 60 Q50 65.5 56 60" stroke="${ink}" stroke-width="2" fill="none" stroke-linecap="round"/>`);
+  if (lv >= 2) p.push('<ellipse cx="33" cy="59" rx="4.5" ry="2.6" fill="#ff8fb1" opacity=".6"/><ellipse cx="67" cy="59" rx="4.5" ry="2.6" fill="#ff8fb1" opacity=".6"/>');
+  if (lv >= 4) p.push('<path d="M38 65 L49 70 L38 75 Z M62 65 L51 70 L62 75 Z" fill="#d23a5a" stroke="#8c1d33" stroke-width="1"/><circle cx="50" cy="70" r="2.8" fill="#8c1d33"/>');
+  if (lv >= 5) { const c = lv >= 7 ? gold : '#cfd6de'; p.push(`<path d="M45 72 L48 78 M55 72 L52 78" stroke="${c}" stroke-width="1.3"/><ellipse cx="50" cy="80" rx="6" ry="3.8" fill="${c}" stroke="#8a8f96" stroke-width=".7"/><ellipse cx="50" cy="79.3" rx="3" ry="1.5" fill="#fff" opacity=".5"/>`); }
+  if (lv >= 3) p.push('<path d="M80 63 L86 60" stroke="#4e1d47" stroke-width="3" stroke-linecap="round"/>',
+    '<path d="M84 44 Q84 56 90 56 Q96 56 96 44 Z" fill="#a51f45" stroke="#ccc" stroke-width="1"/><path d="M84 44 L96 44" stroke="#ddd" stroke-width="1"/>',
+    '<path d="M90 56 L90 66 M86 66 L94 66" stroke="#ccc" stroke-width="1.6" stroke-linecap="round"/>');
+  return `<svg class="mascot ${cls}" viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">${p.join('')}</svg>`;
+}
 function rankPill() {
   const L = levelOf(xpTotal());
   const el = $('#rank'); if (!el) return;
-  el.innerHTML = `<span class="lv">Lv.${L.lv}</span><span class="nm">${L.name}</span><i style="--p:${L.pct}%"></i>`;
+  el.innerHTML = `<span class="av">${mascot(L.lv, 34)}</span><span class="tx"><span class="lv">Lv.${L.lv}</span><span class="nm">${L.name}</span></span><i style="--p:${L.pct}%"></i>`;
   el.setAttribute('aria-label', `ソムリエランク Lv.${L.lv} ${L.name}。コレクションを開く`);
+}
+// 「今週の1本」の上に出す、ヴィノのひとこと
+function mascotCard(ws) {
+  const L = levelOf(xpTotal()), wk = ws.wk;
+  let say;
+  if (!ws.revealed) say = wk.guess ? `「${wk.guess.g}」に賭けたんだね。木曜の宝箱で答え合わせしよう!` : clueOpen(ws) < 3 ? '手がかりから、今週のぶどうを推理してみよう!' : 'あしたの朝、宝箱が届くよ。楽しみだね!';
+  else if (!wk.opened && wk.status !== 'bought') say = '宝箱が届いてるよ!さっそく開けてみよう';
+  else if (wk.status !== 'bought') say = '土曜までに手に入れよう。お店になかったら棚の写真を見せてね';
+  else say = L.next ? `あと ${(L.next - L.xp).toLocaleString()} pt で「${L.nextName}」に成長できるよ!` : '最高ランクだよ。いつもありがとう!';
+  return `<button class="mascotcard" data-act="go" data-v="notes" aria-label="ソムリエランク Lv.${L.lv} ${L.name}。コレクションを開く">
+    <span class="mc-av">${mascot(L.lv, 72, 'bob')}</span>
+    <span class="mc-body"><span class="mc-top"><span class="mc-lv">Lv.${L.lv}</span><b>${L.name}</b><span class="mc-name">${MASCOT}</span></span>
+      <span class="bubble">${esc(say)}</span>
+      <span class="mc-bar"><i style="width:${L.pct}%"></i></span></span></button>`;
 }
 function rankCard() {
   const L = levelOf(xpTotal());
   return `<section class="card rankcard"><div class="eyebrow">ソムリエランク</div>
-    <div class="rankhead"><div class="lvbig">Lv.${L.lv}</div><div><h2>${L.name}</h2><div class="muted small">${L.xp.toLocaleString()} pt${L.next ? ` ・ あと ${(L.next - L.xp).toLocaleString()} pt で「${L.nextName}」` : ' ・ 最高ランクです'}</div></div></div>
+    <div class="rankhead">${mascot(L.lv, 92, 'bob')}<div><div class="lvbig">Lv.${L.lv}</div><h2>${L.name}</h2><div class="muted small">${L.xp.toLocaleString()} pt${L.next ? ` ・ あと ${(L.next - L.xp).toLocaleString()} pt で「${L.nextName}」` : ' ・ 最高ランクです'}</div></div></div>
     <div class="progress" role="img" aria-label="次のランクまで${L.pct}%"><i style="width:${L.pct}%"></i></div>
+    <h3 class="sub">${MASCOT}の成長</h3>
+    <div class="evo">${LEVELS.map(([, n], i) => `<div class="evo-step ${i + 1 === L.lv ? 'now' : ''} ${i + 1 > L.lv ? 'yet' : ''}" title="${i + 1 > L.lv ? `Lv.${i + 1}` : `Lv.${i + 1} ${n}`}">${mascot(i + 1, 40, i + 1 > L.lv ? 'sil' : '')}<span>${i + 1 > L.lv ? '？' : `Lv.${i + 1}`}</span></div>`).join('')}</div>
+    <p class="muted small" style="margin:6px 0 0">ランクが上がるたびに${MASCOT}が成長します。${L.lv < LEVELS.length ? `次は「${EVOLVE[L.lv]}」…?` : ''}</p>
     <details class="howxp"><summary>ポイントのもらい方</summary><ul>${XP_RULES.map(([i, t, p]) => `<li><span aria-hidden="true">${i}</span>${t}<b>${p}</b></li>`).join('')}</ul></details></section>`;
 }
 const fxOn = () => S.settings.fx !== false;
@@ -552,10 +603,13 @@ function confetti(n = 36) {
   document.body.append(box); setTimeout(() => box.remove(), 3400);
 }
 function levelUp(L) {
-  if (!fxOn()) { toast(`🎉 ランクアップ! Lv.${L.lv}「${L.name}」になりました`); return; }
+  if (!fxOn()) { toast(`🎉 ランクアップ! Lv.${L.lv}「${L.name}」に。${MASCOT}が${EVOLVE[L.lv - 1]}`); return; }
   const el = document.createElement('div');
   el.className = 'lvup'; el.setAttribute('role', 'status');
-  el.innerHTML = `<div class="lvup-card"><div class="eyebrow">RANK UP</div><div class="lvbig">Lv.${L.lv}</div><h2>${L.name}</h2>
+  el.innerHTML = `<div class="lvup-card"><div class="eyebrow">RANK UP</div>
+    <div class="lvup-mascot">${mascot(L.lv, 132, 'evolve')}</div>
+    <div class="lvbig">Lv.${L.lv}</div><h2>${L.name}</h2>
+    <p style="margin:6px 0 0">${MASCOT}が成長した!<br><b>${EVOLVE[L.lv - 1]}</b></p>
     <p class="muted small">${L.next ? `次は「${L.nextName}」まで ${(L.next - L.xp).toLocaleString()} pt` : '最高ランクに到達しました'}</p><p class="muted small">タップで閉じる</p></div>`;
   const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 300); };
   el.onclick = close; setTimeout(close, 4200);
@@ -667,7 +721,7 @@ function viewHome() {
 
   if (!ws.revealed) {
     const ms = ws.reveal - ws.t, dH = Math.floor(ms / 36e5), days = Math.floor(dH / 24), hrs = dH % 24, mins = Math.floor(ms % 36e5 / 6e4);
-    return `${sceneCard(ws)}<section class="card locked">
+    return `${sceneCard(ws)}${mascotCard(ws)}<section class="card locked">
         <div class="big" aria-hidden="true">🍷</div>
         <div class="eyebrow">宝箱が届くまで</div>
         <div class="count">${days ? `${days}日 ` : ''}${hrs}時間 ${mins}分後</div>
@@ -689,13 +743,13 @@ function viewHome() {
       <div class="btns"><button class="btn" data-act="go" data-v="settings">設定を開く</button>${ws.wk.skipped.length ? '<button class="btn ghost" data-act="unskip">外した候補を戻す</button>' : ''}</div></section>${planCard(ws)}`;
   }
 
-  if (!ws.wk.opened && ws.wk.status !== 'bought') return `${sceneCard(ws)}${wxLine}${chestCard(ws, r.top.w)}${reviewCard}${planCard(ws)}${triviaCard(ws)}`;
+  if (!ws.wk.opened && ws.wk.status !== 'bought') return `${sceneCard(ws)}${mascotCard(ws)}${wxLine}${chestCard(ws, r.top.w)}${reviewCard}${planCard(ws)}${triviaCard(ws)}`;
   const { w, why } = r.top, bought = ws.wk.status === 'bought';
   const pct = matchPct(r.top.s);
   const unveil = justOpened ? 'unveil' : ''; justOpened = false;
   const isNew = !discovered().has(w.id);
   const pair = w.foods.map(f => FOODS[f]).slice(0, 3).join('、');
-  return `${sceneCard(ws)}${wxLine}
+  return `${sceneCard(ws)}${mascotCard(ws)}${wxLine}
   <section class="card hero ${unveil}">
     <div class="hero-head">
       ${bottle(w.type)}
