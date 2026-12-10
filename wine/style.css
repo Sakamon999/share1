@@ -302,9 +302,11 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 
 /* ソムリエランク */
 .topright { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.rankpill { position: relative; display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px 6px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.28); color: #fbeeee; font: inherit; font-size: 12px; overflow: hidden; min-height: 28px; text-shadow: none; }
-.rankpill .lv { font-weight: 700; color: #f1d58e; }
-.rankpill .nm { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rankpill { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 5px 4px; border-radius: 999px; border: 1px solid rgba(241,213,142,.6); background: rgba(0,0,0,.34); color: #fbeeee; font: inherit; font-size: 12px; overflow: hidden; min-height: 40px; text-shadow: none; }
+.rankpill .av { width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.14); display: grid; place-items: center; flex: none; }
+.rankpill .tx { display: flex; flex-direction: column; line-height: 1.15; text-align: left; }
+.rankpill .lv { font-weight: 800; color: #f1d58e; font-size: 13px; }
+.rankpill .nm { max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .rankpill i { position: absolute; left: 0; bottom: 0; height: 2px; width: var(--p); background: #f1d58e; }
 .rankpill:empty { display: none; }
 .rankcard .rankhead { display: flex; align-items: center; gap: 14px; margin: 6px 0 2px; }
@@ -344,3 +346,33 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
   .chest .spark { animation: twinkle 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 }
 @keyframes twinkle { 0%, 100% { opacity: .2; transform: scale(.6); } 50% { opacity: 1; transform: scale(1.15); } }
+
+/* 相棒キャラ ヴィノ */
+.mascot { display: block; overflow: visible; }
+.mascot.sil * { fill: var(--line) !important; stroke: var(--line) !important; opacity: 1 !important; }
+.mascotcard { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  background: linear-gradient(135deg, rgba(225,184,79,.16), transparent 60%), var(--card); border: 1.5px solid var(--gold); border-radius: 18px; padding: 12px 14px; margin: 0 0 14px; box-shadow: 0 6px 18px rgba(91,26,46,.10); }
+.mc-av { flex: none; width: 72px; height: 72px; border-radius: 50%; background: radial-gradient(circle at 50% 40%, rgba(225,184,79,.28), transparent 70%); display: grid; place-items: center; }
+.mc-body { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.mc-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mc-lv { font-family: var(--serif); font-size: 22px; font-weight: 700; color: var(--gold); line-height: 1; }
+.mc-top b { font-family: var(--serif); font-size: 16px; }
+.mc-name { font-size: 11px; color: var(--sub); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+.bubble { position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 7px 10px; font-size: 13px; line-height: 1.45; }
+.bubble::before { content: ""; position: absolute; left: -7px; top: 12px; border: 6px solid transparent; border-right-color: var(--line); border-left: 0; }
+.bubble::after { content: ""; position: absolute; left: -5px; top: 13px; border: 5px solid transparent; border-right-color: var(--bg); border-left: 0; }
+.mc-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.mc-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--wine), var(--gold)); }
+.rankcard .rankhead { gap: 16px; }
+.rankcard .rankhead .lvbig { font-size: 26px; }
+.evo { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; margin-top: 6px; }
+.evo-step { display: grid; justify-items: center; gap: 2px; font-size: 10px; color: var(--sub); padding: 4px 0; border-radius: 10px; }
+.evo-step .mascot { width: 100%; max-width: 36px; height: auto; aspect-ratio: 1; }
+.evo-step.now { background: var(--bg); outline: 1.5px solid var(--gold); color: var(--ink); font-weight: 700; }
+.lvup-mascot { display: grid; place-items: center; margin: 4px 0 -4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .mascot.bob { animation: bob 3.2s ease-in-out infinite; transform-origin: 50% 90%; }
+  .mascot.evolve { animation: evolve 1.2s cubic-bezier(.2,1.4,.4,1) both; }
+}
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(-2deg); } }
+@keyframes evolve { 0% { transform: scale(.4); filter: brightness(3) saturate(0); } 60% { transform: scale(1.12); filter: brightness(1.6); } 100% { transform: none; filter: none; } }
