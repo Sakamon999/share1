@@ -76,3 +76,7 @@ GitHub Pages などの静的ホスティングにそのまま置けます。ス�
 - 設定と記録は Claude アカウントに保存され、スマホとPCで共通になります
 - 外部通信ができないため、天気は季節の目安の気温を使います
 - ブラウザ通知と現在地の取得は使えません(カレンダー用ファイルの保存は使えます)
+
+## テスト
+
+`tests/` に画面テスト(Playwright)があります。`cd wine/tests && npm install && npx playwright install chromium && npm test` で実行できます。詳しくは [tests/README.md](tests/README.md)。
