@@ -1,0 +1,7 @@
+{
+  "name": "thursday-sommelier-tests",
+  "private": true,
+  "description": "木曜のソムリエの画面テスト(Playwright)",
+  "scripts": { "test": "node run.js" },
+  "devDependencies": { "playwright": "^1.48.0" }
+}
